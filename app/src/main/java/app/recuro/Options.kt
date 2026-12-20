@@ -109,7 +109,7 @@ fun OptionsScreen(
         OptionSection(title = "Уведомления") {
             OptionRow(
                 icon = Icons.Outlined.Notifications,
-                title = "Статус системы",
+                title = "Статус уведомлений",
                 subtitle = if (enabled) "Активны" else "Отключены в системе",
                 valueColor = if (enabled) RecuroTokens.Positive else RecuroTokens.Danger,
                 onClick = {

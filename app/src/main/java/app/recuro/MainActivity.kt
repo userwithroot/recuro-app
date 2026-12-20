@@ -10,7 +10,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
-import androidx.activity.enableEdgeToEdge
+import androidx.activity.compose.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -311,7 +311,7 @@ private fun NavPill(
 @Composable
 fun ListScreen(subs: List<Sub>, onClick: (Sub) -> Unit) {
     val sorted = subs.sortedWith(compareBy({ nextDate(it) }, { it.remindMin }))
-    val perMonth = subs.sumOf { if (it.period == "Y") it.amount / 12.0 else it.amount }
+    val perMonth = subs.filter { it.period != "Y" }.sumOf { it.amount }
     val perYear = perMonth * 12.0
 
     Column(
