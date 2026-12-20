@@ -181,6 +181,7 @@ fun App() {
                         val found = withContext(Dispatchers.IO) { Updater.check(ctx) }
                         update = found
                         if (found != null) updateDialog = true
+                        found
                     }
                 )
             }
