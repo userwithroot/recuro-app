@@ -22,8 +22,22 @@ data class Sub(
     val name: String,
     val amount: Double,
     val remindDay: Long, // LocalDate.toEpochDay()
-    val logo: String?    // имя файла в filesDir/logos
+    val logo: String?,   // имя файла в filesDir/logos
+    val period: String = "M" // M — ежемесячно, Y — ежегодно
 )
+
+fun occurrence(s: Sub, k: Long): LocalDate {
+    val base = LocalDate.ofEpochDay(s.remindDay)
+    return if (s.period == "Y") base.plusYears(k) else base.plusMonths(k)
+}
+
+/** Ближайшая дата напоминания, начиная с сегодняшнего дня. */
+fun nextDate(s: Sub): LocalDate {
+    val today = LocalDate.now()
+    var k = 0L
+    while (occurrence(s, k) < today) k++
+    return occurrence(s, k)
+}
 
 object Store {
     private fun dbFile(c: Context) = File(c.filesDir, "subs.json")
@@ -39,7 +53,8 @@ object Store {
                 val o = a.getJSONObject(it)
                 Sub(
                     o.getInt("id"), o.getString("name"), o.getDouble("amount"),
-                    o.getLong("day"), o.optString("logo").ifEmpty { null }
+                    o.getLong("day"), o.optString("logo").ifEmpty { null },
+                    o.optString("period", "M").ifEmpty { "M" }
                 )
             }
         } catch (e: Exception) { emptyList() }
@@ -51,7 +66,7 @@ object Store {
             a.put(
                 JSONObject().put("id", it.id).put("name", it.name)
                     .put("amount", it.amount).put("day", it.remindDay)
-                    .put("logo", it.logo ?: "")
+                    .put("logo", it.logo ?: "").put("period", it.period)
             )
         }
         dbFile(c).writeText(a.toString())
@@ -106,16 +121,22 @@ object Store {
 object Reminder {
     private fun intent(c: Context, s: Sub) = Intent(c, AlarmReceiver::class.java)
         .putExtra("name", s.name).putExtra("amount", s.amount).putExtra("id", s.id)
+        .putExtra("day", s.remindDay).putExtra("period", s.period)
 
     private fun pi(c: Context, s: Sub) = PendingIntent.getBroadcast(
         c, s.id, intent(c, s), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
 
-    /** Уведомление приходит в 10:00 выбранного дня. */
+    /** Планирует ближайшее уведомление (10:00). После срабатывания приёмник планирует следующее. */
     fun schedule(c: Context, s: Sub) {
-        val t = LocalDate.ofEpochDay(s.remindDay).atTime(10, 0)
-            .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        if (t <= System.currentTimeMillis()) return
+        val now = System.currentTimeMillis()
+        var k = 0L
+        var t: Long
+        while (true) {
+            t = occurrence(s, k).atTime(10, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            if (t > now) break
+            k++
+        }
         val am = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, pi(c, s))
     }

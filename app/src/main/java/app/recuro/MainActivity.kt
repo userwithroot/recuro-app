@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.PickVisualMediaRequest
@@ -14,42 +15,64 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.random.Random
 
+private val DarkColors = darkColorScheme(
+    primary = Color(0xFFB4A2FF),
+    onPrimary = Color(0xFF2B1A78),
+    secondaryContainer = Color(0xFF3A3560),
+    onSecondaryContainer = Color(0xFFE6E0FF),
+    background = Color(0xFF121214),
+    onBackground = Color(0xFFE6E1E9),
+    surface = Color(0xFF121214),
+    onSurface = Color(0xFFE6E1E9),
+    surfaceVariant = Color(0xFF26252D),
+    onSurfaceVariant = Color(0xFFC9C5D0)
+)
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme { App() } }
+        setContent { MaterialTheme(colorScheme = DarkColors) { App() } }
     }
 }
 
-private fun dateText(day: Long) =
-    LocalDate.ofEpochDay(day).format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale("ru")))
+private fun dateText(d: LocalDate) =
+    d.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale("ru")))
+
+private fun periodText(p: String) = if (p == "Y") "ежегодно" else "ежемесячно"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun App() {
     val ctx = LocalContext.current
     val subs = remember { mutableStateListOf<Sub>().apply { addAll(Store.load(ctx)) } }
+    var tab by remember { mutableStateOf(0) }          // 0 — список, 1 — форма
     var editing by remember { mutableStateOf<Sub?>(null) }
-    var creating by remember { mutableStateOf(false) }
+    var formKey by remember { mutableStateOf(0) }
     var menu by remember { mutableStateOf(false) }
 
     val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -78,6 +101,9 @@ fun App() {
         Reminder.cancel(ctx, s); subs.removeAll { it.id == s.id }
         Store.save(ctx, subs.toList())
     }
+    fun toList() { tab = 0; editing = null; formKey++ }
+
+    BackHandler(enabled = tab == 1) { toList() }
 
     Scaffold(
         topBar = {
@@ -93,35 +119,68 @@ fun App() {
                 }
             })
         },
-        floatingActionButton = {
-            FloatingActionButton({ creating = true }) { Icon(Icons.Default.Add, "Добавить") }
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(
+                    selected = tab == 0, onClick = { toList() },
+                    icon = { Icon(Icons.Default.List, null) }, label = { Text("Список") }
+                )
+                NavigationBarItem(
+                    selected = tab == 1,
+                    onClick = { editing = null; formKey++; tab = 1 },
+                    icon = { Icon(Icons.Default.Add, null) }, label = { Text("Добавить") }
+                )
+            }
         }
     ) { pad ->
-        Column(Modifier.padding(pad).padding(horizontal = 16.dp)) {
-            Text("Всего: ${money(subs.sumOf { it.amount })}", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(8.dp))
-            if (subs.isEmpty()) Text("Пока пусто. Нажмите «+», чтобы добавить подписку.")
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(subs.sortedBy { it.remindDay }, key = { it.id }) { s ->
-                    Card(Modifier.fillMaxWidth().clickable { editing = s }) {
-                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Logo(s.logo, 48)
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(s.name, style = MaterialTheme.typography.titleMedium)
-                                Text("Напомнить: ${dateText(s.remindDay)}", style = MaterialTheme.typography.bodySmall)
-                            }
-                            Text(money(s.amount), style = MaterialTheme.typography.titleMedium)
-                        }
-                    }
+        Box(Modifier.padding(pad).fillMaxSize()) {
+            if (tab == 0) {
+                ListScreen(subs) { editing = it; formKey++; tab = 1 }
+            } else {
+                key(formKey) {
+                    FormScreen(
+                        init = editing,
+                        onSave = { upsert(it); toList() },
+                        onDelete = editing?.let { e -> { remove(e); toList() } }
+                    )
                 }
             }
         }
     }
+}
 
-    if (creating) EditDialog(null, { upsert(it); creating = false }, null) { creating = false }
-    editing?.let { s ->
-        EditDialog(s, { upsert(it); editing = null }, { remove(s); editing = null }) { editing = null }
+@Composable
+fun ListScreen(subs: List<Sub>, onClick: (Sub) -> Unit) {
+    val sorted = subs.sortedBy { nextDate(it) }
+    val perMonth = subs.sumOf { if (it.period == "Y") it.amount / 12 else it.amount }
+    Column(Modifier.padding(horizontal = 16.dp)) {
+        Text(
+            "В месяц в среднем: ${money(Math.round(perMonth).toDouble())}",
+            style = MaterialTheme.typography.titleMedium
+        )
+        Spacer(Modifier.height(8.dp))
+        if (subs.isEmpty()) Text("Пока пусто. Откройте «Добавить», чтобы создать подписку.")
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(sorted, key = { it.id }) { s ->
+                Card(
+                    Modifier.fillMaxWidth().clickable { onClick(s) },
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Logo(s.logo, 48)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(s.name, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "${dateText(nextDate(s))} · ${periodText(s.period)}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        Text(money(s.amount), style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -131,10 +190,7 @@ fun Logo(name: String?, size: Int) {
     val bmp = remember(name) {
         name?.let { BitmapFactory.decodeFile(Store.logoFile(ctx, it).path)?.asImageBitmap() }
     }
-    Box(
-        Modifier.size(size.dp).clip(RoundedCornerShape(12.dp)),
-        contentAlignment = Alignment.Center
-    ) {
+    Box(Modifier.size(size.dp).clip(RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
         if (bmp != null) Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceVariant) {
             Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.Image, null) }
@@ -144,53 +200,66 @@ fun Logo(name: String?, size: Int) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EditDialog(init: Sub?, onSave: (Sub) -> Unit, onDelete: (() -> Unit)?, onDismiss: () -> Unit) {
+fun FormScreen(init: Sub?, onSave: (Sub) -> Unit, onDelete: (() -> Unit)?) {
     val ctx = LocalContext.current
     var name by remember { mutableStateOf(init?.name ?: "") }
     var amount by remember {
         mutableStateOf(init?.amount?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() } ?: "")
     }
     var day by remember { mutableStateOf(init?.remindDay ?: LocalDate.now().plusDays(1).toEpochDay()) }
+    var period by remember { mutableStateOf(init?.period ?: "M") }
     var logo by remember { mutableStateOf(init?.logo) }
     var showDate by remember { mutableStateOf(false) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) Store.saveLogo(ctx, uri)?.let { logo = it }
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (init == null) "Новая подписка" else "Редактировать") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.clickable {
-                        pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    }) { Logo(logo, 64) }
-                    Spacer(Modifier.width(12.dp))
-                    Text("Нажмите, чтобы выбрать лого из галереи")
-                }
-                OutlinedTextField(name, { name = it }, label = { Text("Название") }, singleLine = true)
-                OutlinedTextField(amount, { amount = it }, label = { Text("Сумма, ₽" ) }, singleLine = true)
-                OutlinedButton({ showDate = true }) { Text("Напомнить: ${dateText(day)}") }
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = name.isNotBlank(), onClick = {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            if (init == null) "Новая подписка" else "Редактирование",
+            style = MaterialTheme.typography.titleLarge
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.clickable {
+                pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }) { Logo(logo, 96) }
+            Spacer(Modifier.width(16.dp))
+            Text("Нажмите, чтобы выбрать лого из галереи")
+        }
+        OutlinedTextField(
+            name, { name = it }, Modifier.fillMaxWidth(),
+            label = { Text("Название") }, singleLine = true
+        )
+        OutlinedTextField(
+            amount, { amount = it }, Modifier.fillMaxWidth(),
+            label = { Text("Сумма, ₽") }, singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+        )
+        OutlinedButton({ showDate = true }, Modifier.fillMaxWidth()) {
+            Text("Оповещение: ${dateText(LocalDate.ofEpochDay(day))}")
+        }
+        Text("Частота", style = MaterialTheme.typography.labelLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(period == "M", { period = "M" }, { Text("Ежемесячно") })
+            FilterChip(period == "Y", { period = "Y" }, { Text("Ежегодно") })
+        }
+        Button(
+            onClick = {
                 onSave(
                     Sub(
                         init?.id ?: Random.nextInt(1, Int.MAX_VALUE), name.trim(),
-                        amount.replace(',', '.').toDoubleOrNull() ?: 0.0, day, logo
+                        amount.replace(',', '.').toDoubleOrNull() ?: 0.0, day, logo, period
                     )
                 )
-            }) { Text("Сохранить") }
-        },
-        dismissButton = {
-            Row {
-                if (onDelete != null) TextButton(onDelete) { Text("Удалить") }
-                TextButton(onDismiss) { Text("Отмена") }
-            }
-        }
-    )
+            },
+            enabled = name.isNotBlank(),
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Сохранить") }
+        if (onDelete != null) TextButton(onDelete, Modifier.fillMaxWidth()) { Text("Удалить") }
+    }
 
     if (showDate) {
         val st = rememberDatePickerState(initialSelectedDateMillis = day * 86_400_000L)

@@ -1,4 +1,9 @@
 <resources>
-    <style name="Theme.Recuro" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.Recuro" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:statusBarColor">@color/bg</item>
+        <item name="android:navigationBarColor">@color/bg</item>
+    </style>
     <color name="ic_bg">#6C4DF6</color>
+    <color name="bg">#121214</color>
 </resources>

@@ -27,6 +27,13 @@ class AlarmReceiver : BroadcastReceiver() {
             .setAutoCancel(true)
             .build()
         nm.notify(i.getIntExtra("id", 0), n)
+        // планируем следующее повторение
+        Reminder.schedule(
+            c, Sub(
+                i.getIntExtra("id", 0), name, amount, i.getLongExtra("day", 0L),
+                null, i.getStringExtra("period") ?: "M"
+            )
+        )
     }
 }
 
