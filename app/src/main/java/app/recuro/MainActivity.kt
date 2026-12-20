@@ -3,25 +3,35 @@ package app.recuro
 import android.Manifest
 import android.content.Intent
 import android.graphics.BitmapFactory
+import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.enableEdgeToEdge
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.compose.setContent
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -31,10 +41,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.List
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.FormatListBulleted
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -42,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -51,40 +63,29 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
-import java.time.temporal.ChronoUnit
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.random.Random
 
-private val RecuroColors = darkColorScheme(
-    primary = Color(0xFFB7A4FF),
-    onPrimary = Color(0xFF24145E),
-    primaryContainer = Color(0xFF392B69),
-    onPrimaryContainer = Color(0xFFE9E1FF),
-    secondary = Color(0xFF9EDBCB),
-    onSecondary = Color(0xFF00382D),
-    secondaryContainer = Color(0xFF174E42),
-    onSecondaryContainer = Color(0xFFB9F2E2),
-    background = Color(0xFF101116),
-    onBackground = Color(0xFFF0EFF7),
-    surface = Color(0xFF171820),
-    onSurface = Color(0xFFF0EFF7),
-    surfaceVariant = Color(0xFF242631),
-    onSurfaceVariant = Color(0xFFC5C5D2),
-    outline = Color(0xFF454653)
-)
-
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+        )
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme(colorScheme = RecuroColors) { App() } }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
+        setContent { RecuroTheme { App() } }
     }
 }
 
 private fun dateText(d: LocalDate) =
     d.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale("ru")))
 
-private fun periodText(p: String) = if (p == "Y") "ежегодно" else "ежемесячно"
+private fun periodText(p: String) = if (p == "Y") "в год" else "в мес."
 private fun daysLeft(d: LocalDate): Long = ChronoUnit.DAYS.between(LocalDate.now(), d).coerceAtLeast(0)
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -125,49 +126,131 @@ fun App() {
         update?.let { u ->
             AlertDialog(
                 onDismissRequest = { updateDialog = false },
+                containerColor = RecuroTokens.SurfaceHigh,
+                shape = RoundedCornerShape(24.dp),
                 title = { Text("Доступно обновление") },
-                text = { Text("Вышла новая версия Recuro (${u.version}). Скачать и установить?") },
+                text = { Text("Вышла версия Recuro ${u.version}. Скачать и установить?") },
                 confirmButton = {
-                    TextButton({
+                    TextButton(onClick = {
                         ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u.url)))
                         updateDialog = false
-                    }) { Text("Скачать") }
+                    }) { Text("Скачать", color = RecuroTokens.InkPrimary) }
                 },
-                dismissButton = { TextButton({ updateDialog = false }) { Text("Позже") } }
+                dismissButton = {
+                    TextButton(onClick = { updateDialog = false }) {
+                        Text("Позже", color = RecuroTokens.InkSecondary)
+                    }
+                }
             )
         }
     }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = RecuroTokens.Canvas,
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             TopAppBar(
+                windowInsets = WindowInsets.statusBars,
                 title = {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Image(painterResource(R.drawable.logo_mark), "Recuro", Modifier.size(30.dp))
-                        Text("Recuro", fontWeight = FontWeight.SemiBold)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(RecuroTokens.SurfaceContainer)
+                                .border(1.dp, RecuroTokens.Hairline, RoundedCornerShape(9.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Image(
+                                painter = painterResource(R.drawable.logo_mark),
+                                contentDescription = "Recuro",
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Text("Recuro", fontWeight = FontWeight.SemiBold, color = RecuroTokens.InkPrimary)
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.Transparent,
+                    scrolledContainerColor = RecuroTokens.SurfaceLow
+                )
             )
         },
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                NavigationBarItem(selected = tab == 0, onClick = { go(0) },
-                    icon = { Icon(Icons.Default.List, null) }, label = { Text("Список") })
-                NavigationBarItem(selected = tab == 1, onClick = { go(1) },
-                    icon = { Icon(Icons.Default.Add, null) }, label = { Text("Добавить") })
-                NavigationBarItem(selected = tab == 2, onClick = { go(2) },
-                    icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Опции") })
+            // Прозрачная обёртка без тёмной полосы под жестом «Домой»
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color.Transparent)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(24.dp),
+                    color = RecuroTokens.SurfaceContainer.copy(alpha = 0.94f),
+                    border = BorderStroke(1.dp, RecuroTokens.Hairline)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        NavPill(
+                            selected = tab == 0,
+                            label = "Список",
+                            icon = Icons.Outlined.FormatListBulleted,
+                            modifier = Modifier.weight(1f),
+                            onClick = { go(0) }
+                        )
+                        NavPill(
+                            selected = tab == 1,
+                            label = if (editing != null) "Правка" else "Добавить",
+                            icon = Icons.Outlined.Add,
+                            modifier = Modifier.weight(1f),
+                            onClick = { go(1) }
+                        )
+                        NavPill(
+                            selected = tab == 2,
+                            label = "Опции",
+                            icon = Icons.Outlined.Tune,
+                            modifier = Modifier.weight(1f),
+                            onClick = { go(2) }
+                        )
+                    }
+                }
             }
         }
     ) { pad ->
-        Box(Modifier.padding(pad).fillMaxSize()) {
-            when (tab) {
+        AnimatedContent(
+            targetState = tab,
+            modifier = Modifier
+                .padding(pad)
+                .fillMaxSize(),
+            transitionSpec = {
+                val forward = targetState > initialState
+                (slideInHorizontally(
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.88f),
+                    initialOffsetX = { if (forward) it / 8 else -it / 8 }
+                ) + fadeIn(tween(180))) togetherWith (slideOutHorizontally(
+                    animationSpec = tween(160),
+                    targetOffsetX = { if (forward) -it / 10 else it / 10 }
+                ) + fadeOut(tween(140)))
+            },
+            label = "tab_transition"
+        ) { currentTab ->
+            when (currentTab) {
                 0 -> ListScreen(subs) { editing = it; formKey++; tab = 1 }
                 1 -> key(formKey) {
-                    FormScreen(init = editing, onSave = { upsert(it); go(0) },
-                        onDelete = editing?.let { e -> { remove(e); go(0) } })
+                    FormScreen(
+                        init = editing,
+                        onSave = { upsert(it); go(0) },
+                        onDelete = editing?.let { e -> { remove(e); go(0) } }
+                    )
                 }
                 else -> OptionsScreen(
                     onExport = { Store.export(ctx, it) },
@@ -190,83 +273,210 @@ fun App() {
 }
 
 @Composable
+private fun NavPill(
+    selected: Boolean,
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.95f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "nav_scale"
+    )
+    val bg = if (selected) RecuroTokens.SurfaceHigh else Color.Transparent
+    val fg = if (selected) RecuroTokens.InkPrimary else RecuroTokens.InkSecondary
+
+    Row(
+        modifier = modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(RoundedCornerShape(18.dp))
+            .background(bg)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(vertical = 10.dp, horizontal = 8.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = fg)
+        Spacer(Modifier.width(6.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium, color = fg, maxLines = 1)
+    }
+}
+
+@Composable
 fun ListScreen(subs: List<Sub>, onClick: (Sub) -> Unit) {
     val sorted = subs.sortedWith(compareBy({ nextDate(it) }, { it.remindMin }))
     val perMonth = subs.sumOf { if (it.period == "Y") it.amount / 12.0 else it.amount }
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        Card(
-            modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 16.dp).animateContentSize(),
-            shape = RoundedCornerShape(26.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+    val perYear = perMonth * 12.0
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp, bottom = 16.dp)
+                .animateContentSize(),
+            shape = RoundedCornerShape(24.dp),
+            color = RecuroTokens.SurfaceContainer,
+            border = BorderStroke(1.dp, RecuroTokens.Hairline)
         ) {
-            Column(Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
-                Text("СРЕДНИЕ РАСХОДЫ В МЕСЯЦ", style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .78f))
+            Column(modifier = Modifier.padding(20.dp)) {
+                Text(
+                    "СРЕДНИЕ РАСХОДЫ В МЕСЯЦ",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = RecuroTokens.InkSecondary
+                )
                 Spacer(Modifier.height(6.dp))
-                Text(money(perMonth), style = MaterialTheme.typography.headlineLarge,
-                    fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Text(
+                    money(perMonth),
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = RecuroTokens.InkPrimary
+                )
+                Spacer(Modifier.height(14.dp))
+                HorizontalDivider(thickness = 1.dp, color = RecuroTokens.Hairline.copy(alpha = 0.7f))
                 Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Surface(color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .12f),
-                        shape = CircleShape) {
-                        Text("${subs.size} ${subscriptionWord(subs.size)}",
-                            Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer)
-                    }
-                    Spacer(Modifier.weight(1f))
-                    Text("Все расходы под контролем", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .72f))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "${subs.size} ${subscriptionWord(subs.size)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = RecuroTokens.InkPrimary
+                    )
+                    Text(
+                        "≈ ${money(perYear)} / год",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = RecuroTokens.InkSecondary
+                    )
                 }
             }
         }
-        Text("Мои подписки", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+
+        Text(
+            "Мои подписки",
+            style = MaterialTheme.typography.titleLarge,
+            color = RecuroTokens.InkPrimary
+        )
         Spacer(Modifier.height(10.dp))
+
         if (subs.isEmpty()) {
-            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                contentAlignment = Alignment.Center
+            ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Default.List, null, Modifier.size(42.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Surface(
+                        shape = CircleShape,
+                        color = RecuroTokens.SurfaceContainer,
+                        border = BorderStroke(1.dp, RecuroTokens.Hairline)
+                    ) {
+                        Icon(
+                            Icons.Outlined.FormatListBulleted,
+                            contentDescription = null,
+                            modifier = Modifier.padding(16.dp).size(26.dp),
+                            tint = RecuroTokens.InkSecondary
+                        )
+                    }
                     Spacer(Modifier.height(12.dp))
                     Text("Пока ничего нет", style = MaterialTheme.typography.titleMedium)
-                    Text("Добавьте первую подписку — расходы появятся здесь.",
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Добавьте первую подписку во вкладке «Добавить».",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = RecuroTokens.InkSecondary
+                    )
                 }
             }
         } else {
             LazyColumn(
                 modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(bottom = 14.dp),
+                contentPadding = PaddingValues(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(sorted, key = { it.id }) { s ->
                     val date = nextDate(s)
                     val days = daysLeft(date)
-                    Card(
-                        Modifier.fillMaxWidth().animateContentSize().clickable { onClick(s) },
+                    val interaction = remember { MutableInteractionSource() }
+                    val pressed by interaction.collectIsPressedAsState()
+                    val scale by animateFloatAsState(
+                        targetValue = if (pressed) 0.985f else 1f,
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        label = "sub_scale"
+                    )
+
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer { scaleX = scale; scaleY = scale }
+                            .animateContentSize()
+                            .clickable(
+                                interactionSource = interaction,
+                                indication = ripple(color = RecuroTokens.InkPrimary),
+                                onClick = { onClick(s) }
+                            ),
                         shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                        color = RecuroTokens.SurfaceContainer,
+                        border = BorderStroke(1.dp, RecuroTokens.Hairline)
                     ) {
-                        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Logo(s.logo, 52)
-                            Spacer(Modifier.width(13.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(s.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                Spacer(Modifier.height(3.dp))
-                                Text(dateText(date), style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Spacer(Modifier.height(5.dp))
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Logo(s.logo, 48)
+                            Spacer(Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    when (days) { 0L -> "Сегодня"; 1L -> "Остался 1 день"; else -> "Осталось $days дн." },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (days <= 3) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    s.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = RecuroTokens.InkPrimary
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    dateText(date),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = RecuroTokens.InkSecondary
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    when (days) {
+                                        0L -> "Сегодня"
+                                        1L -> "Завтра"
+                                        else -> "Через $days дн."
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (days <= 3) RecuroTokens.Positive else RecuroTokens.InkSecondary
                                 )
                             }
                             Spacer(Modifier.width(8.dp))
                             Column(horizontalAlignment = Alignment.End) {
-                                Text(money(s.amount), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Text(periodText(s.period), style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    money(s.amount),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = RecuroTokens.InkPrimary
+                                )
+                                Text(
+                                    periodText(s.period),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = RecuroTokens.InkSecondary
+                                )
                             }
+                            Spacer(Modifier.width(4.dp))
+                            Icon(
+                                Icons.Outlined.ChevronRight,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = RecuroTokens.InkSecondary
+                            )
                         }
                     }
                 }
@@ -285,10 +495,18 @@ private fun subscriptionWord(n: Int) = when {
 fun Logo(name: String?, size: Int) {
     val ctx = LocalContext.current
     val bmp = remember(name) { name?.let { BitmapFactory.decodeFile(Store.logoFile(ctx, it).path)?.asImageBitmap() } }
-    Box(Modifier.size(size.dp).clip(RoundedCornerShape(15.dp)), contentAlignment = Alignment.Center) {
-        if (bmp != null) Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-            Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.Image, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+    Box(
+        modifier = Modifier
+            .size(size.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(RecuroTokens.SurfaceHigh)
+            .border(1.dp, RecuroTokens.Hairline, RoundedCornerShape(14.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        if (bmp != null) {
+            Image(bmp, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        } else {
+            Icon(Icons.Outlined.Image, contentDescription = null, tint = RecuroTokens.InkSecondary)
         }
     }
 }
@@ -311,60 +529,181 @@ fun FormScreen(init: Sub?, onSave: (Sub) -> Unit, onDelete: (() -> Unit)?) {
         if (uri != null) Store.saveLogo(ctx, uri)?.let { logo = it }
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text(if (init == null) "Новая подписка" else "Редактирование",
-            style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.clip(RoundedCornerShape(18.dp)).clickable {
-                    pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                }) { Logo(logo, 68) }
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = RecuroTokens.SurfaceContainer,
+        unfocusedContainerColor = RecuroTokens.SurfaceContainer,
+        focusedBorderColor = RecuroTokens.InkPrimary,
+        unfocusedBorderColor = RecuroTokens.Hairline,
+        focusedLabelColor = RecuroTokens.InkPrimary,
+        unfocusedLabelColor = RecuroTokens.InkSecondary,
+        cursorColor = RecuroTokens.InkPrimary
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text(
+            if (init == null) "Новая подписка" else "Редактирование",
+            style = MaterialTheme.typography.headlineSmall
+        )
+
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = RecuroTokens.SurfaceContainer,
+            border = BorderStroke(1.dp, RecuroTokens.Hairline)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Logo(logo, 60)
                 Spacer(Modifier.width(14.dp))
-                Column {
-                    Text("Логотип подписки", fontWeight = FontWeight.SemiBold)
-                    Text("Нажмите, чтобы выбрать изображение",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Логотип подписки", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Нажмите, чтобы выбрать изображение",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = RecuroTokens.InkSecondary
+                    )
                 }
+                Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = RecuroTokens.InkSecondary)
             }
         }
-        OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(),
-            label = { Text("Название") }, singleLine = true, shape = RoundedCornerShape(16.dp))
-        OutlinedTextField(amount, { amount = it }, Modifier.fillMaxWidth(),
-            label = { Text("Стоимость, ₽") }, singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), shape = RoundedCornerShape(16.dp))
-        Text("Дата и напоминание", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Название") },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            colors = fieldColors
+        )
+        OutlinedTextField(
+            value = amount,
+            onValueChange = { amount = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Стоимость, ₽") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            shape = RoundedCornerShape(16.dp),
+            colors = fieldColors
+        )
+
+        Text("Дата и время", style = MaterialTheme.typography.labelSmall, color = RecuroTokens.InkSecondary)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton({ showDate = true }, Modifier.weight(1.5f), shape = RoundedCornerShape(14.dp)) {
-                Text(dateText(LocalDate.ofEpochDay(day)))
-            }
-            OutlinedButton({ showTime = true }, Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
-                Text(timeText(min))
-            }
+            OutlinedButton(
+                onClick = { showDate = true },
+                modifier = Modifier.weight(1.4f).height(48.dp),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, RecuroTokens.Hairline),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = RecuroTokens.InkPrimary)
+            ) { Text(dateText(LocalDate.ofEpochDay(day))) }
+            OutlinedButton(
+                onClick = { showTime = true },
+                modifier = Modifier.weight(1f).height(48.dp),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, RecuroTokens.Hairline),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = RecuroTokens.InkPrimary)
+            ) { Text(timeText(min)) }
         }
-        Text("Период оплаты", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+
+        Text("Период оплаты", style = MaterialTheme.typography.labelSmall, color = RecuroTokens.InkSecondary)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = period == "M", onClick = { period = "M" }, label = { Text("Каждый месяц") })
-            FilterChip(selected = period == "Y", onClick = { period = "Y" }, label = { Text("Каждый год") })
+            FilterChip(
+                selected = period == "M",
+                onClick = { period = "M" },
+                label = { Text("Каждый месяц") },
+                shape = RoundedCornerShape(12.dp),
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = RecuroTokens.SurfaceContainer,
+                    labelColor = RecuroTokens.InkSecondary,
+                    selectedContainerColor = RecuroTokens.InkPrimary,
+                    selectedLabelColor = RecuroTokens.Canvas
+                ),
+                border = FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = period == "M",
+                    borderColor = RecuroTokens.Hairline
+                )
+            )
+            FilterChip(
+                selected = period == "Y",
+                onClick = { period = "Y" },
+                label = { Text("Каждый год") },
+                shape = RoundedCornerShape(12.dp),
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = RecuroTokens.SurfaceContainer,
+                    labelColor = RecuroTokens.InkSecondary,
+                    selectedContainerColor = RecuroTokens.InkPrimary,
+                    selectedLabelColor = RecuroTokens.Canvas
+                ),
+                border = FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = period == "Y",
+                    borderColor = RecuroTokens.Hairline
+                )
+            )
         }
-        Text("Год отдельно вводить не нужно — выберите дату в календаре.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
         Spacer(Modifier.height(4.dp))
-        Button(onClick = {
-            onSave(Sub(init?.id ?: Random.nextInt(1, Int.MAX_VALUE), name.trim(),
-                amount.replace(',', '.').toDoubleOrNull() ?: 0.0, day, logo, period, min))
-        }, enabled = name.isNotBlank() && (amount.replace(',', '.').toDoubleOrNull() ?: 0.0) > 0.0,
-            modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(17.dp)) {
-            Text("Сохранить подписку", fontWeight = FontWeight.SemiBold)
+        Button(
+            onClick = {
+                onSave(
+                    Sub(
+                        init?.id ?: Random.nextInt(1, Int.MAX_VALUE),
+                        name.trim(),
+                        amount.replace(',', '.').toDoubleOrNull() ?: 0.0,
+                        day,
+                        logo,
+                        period,
+                        min
+                    )
+                )
+            },
+            enabled = name.isNotBlank() && (amount.replace(',', '.').toDoubleOrNull() ?: 0.0) > 0.0,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            shape = RoundedCornerShape(16.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = RecuroTokens.InkPrimary,
+                contentColor = RecuroTokens.Canvas,
+                disabledContainerColor = RecuroTokens.SurfaceHigh,
+                disabledContentColor = RecuroTokens.InkSecondary
+            )
+        ) { Text("Сохранить", fontWeight = FontWeight.SemiBold) }
+
+        if (onDelete != null) {
+            TextButton(
+                onClick = onDelete,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.textButtonColors(contentColor = RecuroTokens.Danger)
+            ) { Text("Удалить подписку") }
         }
-        if (onDelete != null) TextButton(onDelete, Modifier.fillMaxWidth()) { Text("Удалить подписку") }
+        Spacer(Modifier.height(12.dp))
     }
 
     if (showDate) {
         val st = rememberDatePickerState(initialSelectedDateMillis = day * 86_400_000L)
-        DatePickerDialog(onDismissRequest = { showDate = false },
-            confirmButton = { TextButton({ st.selectedDateMillis?.let { day = it / 86_400_000L }; showDate = false }) { Text("Готово") } },
-            dismissButton = { TextButton({ showDate = false }) { Text("Отмена") } }) { DatePicker(st) }
+        DatePickerDialog(
+            onDismissRequest = { showDate = false },
+            containerColor = RecuroTokens.SurfaceHigh,
+            shape = RoundedCornerShape(24.dp),
+            confirmButton = {
+                TextButton(onClick = { st.selectedDateMillis?.let { day = it / 86_400_000L }; showDate = false }) {
+                    Text("Готово", color = RecuroTokens.InkPrimary)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDate = false }) { Text("Отмена", color = RecuroTokens.InkSecondary) }
+            }
+        ) { DatePicker(st) }
     }
     if (showTime) TimeDialog(min, { min = it; showTime = false }) { showTime = false }
 }

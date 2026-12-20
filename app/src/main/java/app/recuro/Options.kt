@@ -5,19 +5,37 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.pm.PackageInfoCompat
@@ -27,9 +45,24 @@ import kotlinx.coroutines.launch
 @Composable
 fun TimeDialog(initMin: Int, onOk: (Int) -> Unit, onDismiss: () -> Unit) {
     val st = rememberTimePickerState(initMin / 60, initMin % 60, true)
-    AlertDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false),
-        confirmButton = { TextButton({ onOk(st.hour * 60 + st.minute) }) { Text("Готово") } },
-        dismissButton = { TextButton(onDismiss) { Text("Отмена") } }, text = { TimePicker(st) })
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        containerColor = RecuroTokens.SurfaceHigh,
+        tonalElevation = 0.dp,
+        shape = RoundedCornerShape(24.dp),
+        confirmButton = {
+            TextButton(onClick = { onOk(st.hour * 60 + st.minute) }) {
+                Text("Готово", color = RecuroTokens.InkPrimary, fontWeight = FontWeight.Medium)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Отмена", color = RecuroTokens.InkSecondary)
+            }
+        },
+        text = { TimePicker(st) }
+    )
 }
 
 @Composable
@@ -56,88 +89,225 @@ fun OptionsScreen(
         PackageInfoCompat.getLongVersionCode(ctx.packageManager.getPackageInfo(ctx.packageName, 0))
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("Опции", style = MaterialTheme.typography.headlineSmall)
-        Text("Настройте напоминания, резервные копии и обновления.",
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-        OptionGroup(title = "Уведомления", icon = { Icon(Icons.Default.Notifications, null) }) {
-            Text(if (enabled) "Уведомления включены" else "Уведомления отключены",
-                style = MaterialTheme.typography.titleSmall,
-                color = if (enabled) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error)
-            Text("Разрешите уведомления в системе, чтобы не пропускать даты оплаты.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            OutlinedButton({
-                ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                    .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName))
-            }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("Настройки уведомлений") }
-            OutlinedButton({ Notifier.show(ctx, 1, "Recuro", "Так будет выглядеть напоминание") },
-                Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("Тестовое уведомление") }
-            OutlinedButton({ showTime = true }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-                Text("Время напоминания по умолчанию · ${timeText(defMin)}")
-            }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Опции", style = MaterialTheme.typography.headlineSmall)
+            Text(
+                "Напоминания, резервные копии и обновления.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = RecuroTokens.InkSecondary
+            )
         }
 
-        OptionGroup(title = "Резервная копия", icon = { Icon(Icons.Default.Storage, null) }) {
-            Text("Сохраните подписки, логотипы и настройки в один ZIP-файл. Его можно использовать для переноса данных.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Button({ export.launch("recuro-backup.zip") }, Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp)) { Text("Создать резервную копию") }
-            OutlinedButton({ restore.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp)) { Text("Восстановить из копии") }
-        }
-
-        OptionGroup(title = "Обновления", icon = { Icon(Icons.Default.Refresh, null) }) {
-            Text("Текущая версия: $version", style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Button(onClick = {
-                scope.launch {
-                    checking = true
-                    msg = null
-                    val found = onUpdateCheck()
-                    checking = false
-                    msg = if (found == null) "Новых обновлений не найдено или сервер недоступен."
-                    else "Доступна версия ${found.version} — откройте предложение об обновлении."
+        OptionSection(title = "Уведомления") {
+            OptionRow(
+                icon = Icons.Outlined.Notifications,
+                title = "Статус системы",
+                subtitle = if (enabled) "Активны" else "Отключены в системе",
+                valueColor = if (enabled) RecuroTokens.Positive else RecuroTokens.Danger,
+                onClick = {
+                    ctx.startActivity(
+                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+                    )
                 }
-            }, enabled = !checking, modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp)) {
-                if (checking) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                else Icon(Icons.Default.CloudDownload, null)
-                Spacer(Modifier.width(8.dp))
-                Text(if (checking) "Проверяем..." else "Проверить обновления")
-            }
-            OutlinedButton({
-                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/${Updater.REPO}")))
-            }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-                Text("Открыть репозиторий GitHub")
+            )
+            OptionDivider()
+            OptionRow(
+                icon = Icons.Outlined.Schedule,
+                title = "Время по умолчанию",
+                subtitle = "Для новых подписок",
+                value = timeText(defMin),
+                onClick = { showTime = true }
+            )
+            OptionDivider()
+            OptionRow(
+                icon = Icons.Outlined.Notifications,
+                title = "Тестовое уведомление",
+                subtitle = "Проверить доставку и оформление",
+                onClick = { Notifier.show(ctx, 1, "Recuro", "Так будет выглядеть напоминание") }
+            )
+        }
+
+        OptionSection(title = "Резервная копия") {
+            OptionRow(
+                icon = Icons.Outlined.Storage,
+                title = "Экспортировать ZIP",
+                subtitle = "Подписки, логотипы и настройки",
+                onClick = { export.launch("recuro-backup.zip") }
+            )
+            OptionDivider()
+            OptionRow(
+                icon = Icons.Outlined.Storage,
+                title = "Восстановить из ZIP",
+                subtitle = "Заменить текущие данные из архива",
+                onClick = { restore.launch(arrayOf("*/*")) }
+            )
+        }
+
+        OptionSection(title = "Обновления") {
+            OptionRow(
+                icon = Icons.Outlined.CloudDownload,
+                title = if (checking) "Проверяем..." else "Проверить обновления",
+                subtitle = "Текущая сборка · v$version",
+                trailing = {
+                    if (checking) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = RecuroTokens.InkPrimary
+                        )
+                    } else {
+                        Icon(
+                            Icons.Outlined.ChevronRight,
+                            contentDescription = null,
+                            tint = RecuroTokens.InkSecondary
+                        )
+                    }
+                },
+                onClick = {
+                    if (!checking) {
+                        scope.launch {
+                            checking = true
+                            msg = null
+                            val found = onUpdateCheck()
+                            checking = false
+                            msg = if (found == null) "Новых обновлений не найдено."
+                            else "Доступна версия ${found.version}."
+                        }
+                    }
+                }
+            )
+            OptionDivider()
+            OptionRow(
+                icon = Icons.Outlined.Refresh,
+                title = "Репозиторий GitHub",
+                subtitle = Updater.REPO,
+                onClick = {
+                    ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/${Updater.REPO}")))
+                }
+            )
+        }
+
+        AnimatedVisibility(visible = msg != null, enter = fadeIn(), exit = fadeOut()) {
+            msg?.let { text ->
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = RecuroTokens.SurfaceHigh,
+                    border = BorderStroke(1.dp, RecuroTokens.Hairline)
+                ) {
+                    Text(
+                        text = text,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = RecuroTokens.InkPrimary
+                    )
+                }
             }
         }
 
-        msg?.let {
-            Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(12.dp)) {
-                Text(it, Modifier.fillMaxWidth().padding(12.dp), color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    style = MaterialTheme.typography.bodySmall)
-            }
-        }
-        Text("Recuro · версия $version", Modifier.fillMaxWidth().padding(top = 4.dp),
-            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            text = "Recuro · сборка $version",
+            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = RecuroTokens.InkSecondary
+        )
     }
 
-    if (showTime) TimeDialog(defMin, { Prefs.setDefaultMin(ctx, it); defMin = it; showTime = false }) { showTime = false }
+    if (showTime) {
+        TimeDialog(
+            initMin = defMin,
+            onOk = { Prefs.setDefaultMin(ctx, it); defMin = it; showTime = false },
+            onDismiss = { showTime = false }
+        )
+    }
 }
 
 @Composable
-private fun OptionGroup(title: String, icon: @Composable () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    Card(shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                icon()
-                Text(title, style = MaterialTheme.typography.titleMedium)
-            }
-            content()
+private fun OptionSection(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = title.uppercase(),
+            modifier = Modifier.padding(horizontal = 4.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = RecuroTokens.InkSecondary
+        )
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = RecuroTokens.SurfaceContainer,
+            border = BorderStroke(1.dp, RecuroTokens.Hairline)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth(), content = content)
+        }
+    }
+}
+
+@Composable
+private fun OptionDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(start = 54.dp),
+        thickness = 1.dp,
+        color = RecuroTokens.Hairline.copy(alpha = 0.65f)
+    )
+}
+
+@Composable
+private fun OptionRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    value: String? = null,
+    valueColor: androidx.compose.ui.graphics.Color = RecuroTokens.InkSecondary,
+    trailing: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.985f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "option_scale"
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clickable(interactionSource = interaction, indication = ripple(color = RecuroTokens.InkPrimary), onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(RecuroTokens.SurfaceHigh),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = RecuroTokens.InkPrimary)
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = RecuroTokens.InkPrimary)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = valueColor)
+        }
+        if (value != null) {
+            Text(value, style = MaterialTheme.typography.labelMedium, color = RecuroTokens.InkPrimary)
+        }
+        if (trailing != null) {
+            trailing()
+        } else if (value == null) {
+            Icon(
+                Icons.Outlined.ChevronRight,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+                tint = RecuroTokens.InkSecondary
+            )
         }
     }
 }
