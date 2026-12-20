@@ -11,6 +11,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.enableEdgeToEdge
+import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -27,6 +28,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -419,7 +421,7 @@ fun ListScreen(subs: List<Sub>, onClick: (Sub) -> Unit) {
                             .animateContentSize()
                             .clickable(
                                 interactionSource = interaction,
-                                indication = ripple(color = RecuroTokens.InkPrimary),
+                                indication = LocalIndication.current,
                                 onClick = { onClick(s) }
                             ),
                         shape = RoundedCornerShape(20.dp),
@@ -693,7 +695,7 @@ fun FormScreen(init: Sub?, onSave: (Sub) -> Unit, onDelete: (() -> Unit)?) {
         val st = rememberDatePickerState(initialSelectedDateMillis = day * 86_400_000L)
         DatePickerDialog(
             onDismissRequest = { showDate = false },
-            containerColor = RecuroTokens.SurfaceHigh,
+            colors = DatePickerDefaults.colors(containerColor = RecuroTokens.SurfaceHigh),
             shape = RoundedCornerShape(24.dp),
             confirmButton = {
                 TextButton(onClick = { st.selectedDateMillis?.let { day = it / 86_400_000L }; showDate = false }) {
