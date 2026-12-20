@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.os.Build
 import android.graphics.BitmapFactory
 import android.net.Uri
 import org.json.JSONArray
@@ -23,7 +24,8 @@ data class Sub(
     val amount: Double,
     val remindDay: Long, // LocalDate.toEpochDay()
     val logo: String?,   // имя файла в filesDir/logos
-    val period: String = "M" // M — ежемесячно, Y — ежегодно
+    val period: String = "M", // M — ежемесячно, Y — ежегодно
+    val remindMin: Int = 600  // время уведомления, минут от полуночи
 )
 
 fun occurrence(s: Sub, k: Long): LocalDate {
@@ -54,7 +56,8 @@ object Store {
                 Sub(
                     o.getInt("id"), o.getString("name"), o.getDouble("amount"),
                     o.getLong("day"), o.optString("logo").ifEmpty { null },
-                    o.optString("period", "M").ifEmpty { "M" }
+                    o.optString("period", "M").ifEmpty { "M" },
+                    o.optInt("min", 600)
                 )
             }
         } catch (e: Exception) { emptyList() }
@@ -66,7 +69,7 @@ object Store {
             a.put(
                 JSONObject().put("id", it.id).put("name", it.name)
                     .put("amount", it.amount).put("day", it.remindDay)
-                    .put("logo", it.logo ?: "").put("period", it.period)
+                    .put("logo", it.logo ?: "").put("period", it.period).put("min", it.remindMin)
             )
         }
         dbFile(c).writeText(a.toString())
@@ -94,6 +97,9 @@ object Store {
                 z.putNextEntry(ZipEntry("subs.json"))
                 z.write(dbFile(c).takeIf { it.exists() }?.readBytes() ?: "[]".toByteArray())
                 z.closeEntry()
+                z.putNextEntry(ZipEntry("settings.json"))
+                z.write(Prefs.toJson(c).toByteArray())
+                z.closeEntry()
                 logosDir(c).listFiles()?.forEach {
                     z.putNextEntry(ZipEntry("logos/${it.name}"))
                     z.write(it.readBytes())
@@ -110,6 +116,7 @@ object Store {
                 while (e != null) {
                     val n = File(e.name).name
                     if (e.name == "subs.json") dbFile(c).writeBytes(z.readBytes())
+                    else if (e.name == "settings.json") Prefs.fromJson(c, String(z.readBytes()))
                     else if (e.name.startsWith("logos/") && n.isNotEmpty()) logoFile(c, n).writeBytes(z.readBytes())
                     e = z.nextEntry
                 }
@@ -118,27 +125,43 @@ object Store {
     }
 }
 
+object Prefs {
+    private fun p(c: Context) = c.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    fun defaultMin(c: Context) = p(c).getInt("defaultMin", 600)
+    fun setDefaultMin(c: Context, v: Int) = p(c).edit().putInt("defaultMin", v).apply()
+    fun toJson(c: Context) = JSONObject().put("defaultMin", defaultMin(c)).toString()
+    fun fromJson(c: Context, s: String) {
+        try { setDefaultMin(c, JSONObject(s).getInt("defaultMin")) } catch (e: Exception) { }
+    }
+}
+
+fun timeText(min: Int) = String.format("%02d:%02d", min / 60, min % 60)
+
 object Reminder {
     private fun intent(c: Context, s: Sub) = Intent(c, AlarmReceiver::class.java)
         .putExtra("name", s.name).putExtra("amount", s.amount).putExtra("id", s.id)
-        .putExtra("day", s.remindDay).putExtra("period", s.period)
+        .putExtra("day", s.remindDay).putExtra("period", s.period).putExtra("min", s.remindMin)
 
     private fun pi(c: Context, s: Sub) = PendingIntent.getBroadcast(
         c, s.id, intent(c, s), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
 
-    /** Планирует ближайшее уведомление (10:00). После срабатывания приёмник планирует следующее. */
+    /** Планирует ближайшее уведомление. После срабатывания приёмник планирует следующее. */
     fun schedule(c: Context, s: Sub) {
         val now = System.currentTimeMillis()
         var k = 0L
         var t: Long
         while (true) {
-            t = occurrence(s, k).atTime(10, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            t = occurrence(s, k).atTime(s.remindMin / 60, s.remindMin % 60)
+                .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
             if (t > now) break
             k++
         }
         val am = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, pi(c, s))
+        if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms())
+            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, pi(c, s))
+        else
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, pi(c, s))
     }
 
     fun cancel(c: Context, s: Sub) {

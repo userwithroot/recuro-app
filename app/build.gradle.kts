@@ -17,11 +17,20 @@ android {
         versionName = "1.$vc"
     }
 
+    // Фиксированный ключ: все сборки подписаны одинаково, поэтому обновляются поверх друг друга.
+    signingConfigs {
+        create("release") {
+            storeFile = file("recuro.jks")
+            storePassword = "recuro123"
+            keyAlias = "recuro"
+            keyPassword = "recuro123"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Подписываем debug-ключом, чтобы получался устанавливаемый app-release.apk
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
     compileOptions {
