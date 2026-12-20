@@ -95,9 +95,12 @@ object Store {
         }
     } catch (e: Exception) { null }
 
-    /** Бэкап: один zip-файл с базой и всеми логотипами. */
+    private val BACKUP_MAGIC = byteArrayOf('R'.code.toByte(), 'C'.code.toByte(), 'R'.code.toByte(), '1'.code.toByte())
+
+    /** Бэкап в фирменном формате Recuro (.recuro): заголовок RCR1 + ZIP с базой, логотипами и настройками. */
     fun export(c: Context, uri: Uri) {
         c.contentResolver.openOutputStream(uri)?.use { out ->
+            out.write(BACKUP_MAGIC)
             ZipOutputStream(out).use { z ->
                 z.putNextEntry(ZipEntry("subs.json"))
                 z.write(dbFile(c).takeIf { it.exists() }?.readBytes() ?: "[]".toByteArray())
@@ -116,7 +119,14 @@ object Store {
 
     fun restore(c: Context, uri: Uri) {
         c.contentResolver.openInputStream(uri)?.use { input ->
-            ZipInputStream(input).use { z ->
+            val header = ByteArray(4)
+            val read = input.read(header)
+            val stream = if (read == 4 && header.contentEquals(BACKUP_MAGIC)) {
+                input
+            } else {
+                java.io.SequenceInputStream(java.io.ByteArrayInputStream(header.copyOf(read.coerceAtLeast(0))), input)
+            }
+            ZipInputStream(stream).use { z ->
                 var e = z.nextEntry
                 while (e != null) {
                     val n = File(e.name).name
@@ -134,9 +144,26 @@ object Prefs {
     private fun p(c: Context) = c.getSharedPreferences("settings", Context.MODE_PRIVATE)
     fun defaultMin(c: Context) = p(c).getInt("defaultMin", 600)
     fun setDefaultMin(c: Context, v: Int) = p(c).edit().putInt("defaultMin", v).apply()
-    fun toJson(c: Context) = JSONObject().put("defaultMin", defaultMin(c)).toString()
+
+    fun themeMode(c: Context): ThemeMode =
+        ThemeMode.fromCode(p(c).getString("themeMode", ThemeMode.DARK.code))
+    fun setThemeMode(c: Context, mode: ThemeMode) =
+        p(c).edit().putString("themeMode", mode.code).apply()
+
+    fun agreementAccepted(c: Context): Boolean = p(c).getBoolean("agreementAccepted", false)
+    fun setAgreementAccepted(c: Context, v: Boolean) = p(c).edit().putBoolean("agreementAccepted", v).apply()
+
+    fun toJson(c: Context) = JSONObject()
+        .put("defaultMin", defaultMin(c))
+        .put("themeMode", themeMode(c).code)
+        .toString()
+
     fun fromJson(c: Context, s: String) {
-        try { setDefaultMin(c, JSONObject(s).getInt("defaultMin")) } catch (e: Exception) { }
+        try {
+            val o = JSONObject(s)
+            if (o.has("defaultMin")) setDefaultMin(c, o.getInt("defaultMin"))
+            if (o.has("themeMode")) setThemeMode(c, ThemeMode.fromCode(o.optString("themeMode")))
+        } catch (e: Exception) { }
     }
 }
 

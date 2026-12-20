@@ -4,6 +4,7 @@ plugins {
 }
 
 val vc = (project.findProperty("vc") as String?)?.toIntOrNull() ?: 1
+val releaseKeystore = file("app/recuro.jks")
 
 android {
     namespace = "app.recuro"
@@ -17,20 +18,25 @@ android {
         versionName = "1.$vc"
     }
 
-    // Фиксированный ключ: все сборки подписаны одинаково, поэтому обновляются поверх друг друга.
-    signingConfigs {
-        create("release") {
-            storeFile = file("recuro.jks")
-            storePassword = "recuro123"
-            keyAlias = "recuro"
-            keyPassword = "recuro123"
+    // Если recuro.jks присутствует в app/, Release подписывается им.
+    // Если ключ не передан, сборка всё равно завершается: получается unsigned APK.
+    if (releaseKeystore.exists()) {
+        signingConfigs {
+            create("release") {
+                storeFile = releaseKeystore
+                storePassword = System.getenv("RECURO_STORE_PASSWORD") ?: "recuro123"
+                keyAlias = System.getenv("RECURO_KEY_ALIAS") ?: "recuro"
+                keyPassword = System.getenv("RECURO_KEY_PASSWORD") ?: "recuro123"
+            }
         }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
+            if (releaseKeystore.exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
     compileOptions {

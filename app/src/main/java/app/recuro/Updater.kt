@@ -11,6 +11,7 @@ data class Update(val version: Long, val url: String)
 object Updater {
     /** Репозиторий на GitHub в формате «владелец/имя». */
     const val REPO = "userwithroot/recuro-app"
+    const val RELEASE_DATE = "декабрь 2026"
 
     /** Возвращает данные о новой версии или null, если обновлений нет / нет сети. */
     fun check(c: Context): Update? {
