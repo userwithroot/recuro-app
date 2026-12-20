@@ -13,6 +13,7 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -35,10 +36,14 @@ fun occurrence(s: Sub, k: Long): LocalDate {
 
 /** Ближайшая дата напоминания, начиная с сегодняшнего дня. */
 fun nextDate(s: Sub): LocalDate {
-    val today = LocalDate.now()
+    val now = LocalDate.now()
+    val minuteNow = LocalTime.now().let { it.hour * 60 + it.minute }
     var k = 0L
-    while (occurrence(s, k) < today) k++
-    return occurrence(s, k)
+    while (true) {
+        val candidate = occurrence(s, k)
+        if (candidate > now || (candidate == now && s.remindMin > minuteNow)) return candidate
+        k++
+    }
 }
 
 object Store {
