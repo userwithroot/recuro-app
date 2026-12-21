@@ -191,6 +191,29 @@ private fun buildMonthText(ctx: Context): String = try {
         .format(java.time.format.DateTimeFormatter.ofPattern("LLLL yyyy", java.util.Locale("ru")))
 } catch (e: Exception) { "" }
 
+private fun switchAppIconAndRestart(ctx: Context, target: AppIcon) {
+    Prefs.setAppIcon(ctx, target)
+    val pm = ctx.packageManager
+    val pkg = ctx.packageName
+    AppIcon.entries.forEach { icon ->
+        val state = if (icon == target) {
+            android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        } else {
+            android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+        }
+        pm.setComponentEnabledSetting(
+            android.content.ComponentName(pkg, pkg + icon.aliasName),
+            state,
+            android.content.pm.PackageManager.DONT_KILL_APP
+        )
+    }
+    val restart = pm.getLaunchIntentForPackage(pkg)?.apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+    }
+    if (restart != null) ctx.startActivity(restart)
+    Runtime.getRuntime().exit(0)
+}
+
 @Composable
 fun OptionsScreen(
     palette: RecuroPalette,
@@ -202,8 +225,8 @@ fun OptionsScreen(
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var defMin by remember { mutableStateOf(Prefs.defaultMin(ctx)) }
-    var showTime by remember { mutableStateOf(false) }
+    var appIcon by remember { mutableStateOf(Prefs.appIcon(ctx)) }
+    var showIconDialog by remember { mutableStateOf(false) }
     var alertSound by remember { mutableStateOf(Prefs.alertSound(ctx)) }
     var showSound by remember { mutableStateOf(false) }
     var showTheme by remember { mutableStateOf(false) }
@@ -214,10 +237,10 @@ fun OptionsScreen(
     val enabled = Notifier.enabled(ctx)
 
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) {
-        if (it != null) { onExport(it); msg = "Резервная копия сохранена" }
+        if (it != null) { onExport(it); android.widget.Toast.makeText(ctx, "Резервная копия сохранена", android.widget.Toast.LENGTH_SHORT).show() }
     }
     val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
-        if (it != null) { onRestore(it); defMin = Prefs.defaultMin(ctx); msg = "Резервная копия восстановлена" }
+        if (it != null) { onRestore(it); android.widget.Toast.makeText(ctx, "Резервная копия восстановлена", android.widget.Toast.LENGTH_SHORT).show() }
     }
     val pkgInfo = remember { ctx.packageManager.getPackageInfo(ctx.packageName, 0) }
     val versionCode = remember { PackageInfoCompat.getLongVersionCode(pkgInfo) }
@@ -249,6 +272,13 @@ fun OptionsScreen(
                 subtitle = themeMode.label,
                 onClick = { showTheme = true }
             )
+            OptionRow(
+                palette = palette,
+                icon = Icons.Outlined.Palette,
+                title = "Иконка приложения",
+                subtitle = appIcon.label,
+                onClick = { showIconDialog = true }
+            )
         }
 
         OptionSection(title = "Уведомления", palette = palette) {
@@ -265,16 +295,6 @@ fun OptionsScreen(
                     )
                 }
             )
-            OptionDivider(palette)
-            OptionRow(
-                palette = palette,
-                icon = Icons.Outlined.Schedule,
-                title = "Время по умолчанию",
-                subtitle = "Для новых подписок",
-                value = timeText(defMin),
-                onClick = { showTime = true }
-            )
-            OptionDivider(palette)
             OptionRow(
                 palette = palette,
                 icon = Icons.Outlined.Notifications,
@@ -282,7 +302,6 @@ fun OptionsScreen(
                 subtitle = alertSound.label,
                 onClick = { showSound = true }
             )
-            OptionDivider(palette)
             OptionRow(
                 palette = palette,
                 icon = Icons.Outlined.Notifications,
@@ -300,7 +319,6 @@ fun OptionsScreen(
                 subtitle = "Подписки, логотипы и настройки",
                 onClick = { export.launch("recuro-backup.recuro") }
             )
-            OptionDivider(palette)
             OptionRow(
                 palette = palette,
                 icon = Icons.Outlined.Storage,
@@ -340,7 +358,6 @@ fun OptionsScreen(
                     }
                 }
             )
-            OptionDivider(palette)
             OptionRow(
                 palette = palette,
                 icon = Icons.Outlined.Refresh,
@@ -360,7 +377,6 @@ fun OptionsScreen(
                 subtitle = "Условия использования",
                 onClick = { showAgreement = true }
             )
-            OptionDivider(palette)
             OptionRow(
                 palette = palette,
                 icon = Icons.Outlined.Lock,
@@ -370,22 +386,6 @@ fun OptionsScreen(
             )
         }
 
-        AnimatedVisibility(visible = msg != null, enter = fadeIn(), exit = fadeOut()) {
-            msg?.let { text ->
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = palette.surfaceHigh,
-                    border = BorderStroke(1.dp, glassBorderBrush(palette))
-                ) {
-                    Text(
-                        text = text,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.inkPrimary
-                    )
-                }
-            }
-        }
         Spacer(Modifier.height(8.dp))
     }
 
@@ -437,12 +437,57 @@ fun OptionsScreen(
             confirmButton = { TextButton(onClick = { showSound = false }) { Text("Закрыть", color = palette.inkSecondary) } }
         )
     }
-    if (showTime) {
-        TimeDialog(
-            initMin = defMin,
-            palette = palette,
-            onOk = { Prefs.setDefaultMin(ctx, it); defMin = it; showTime = false },
-            onDismiss = { showTime = false }
+    if (showIconDialog) {
+        AlertDialog(
+            onDismissRequest = { showIconDialog = false },
+            containerColor = palette.surfaceHigh,
+            tonalElevation = 0.dp,
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("Иконка приложения", style = MaterialTheme.typography.titleLarge, color = palette.inkPrimary) },
+            text = {
+                Column {
+                    AppIcon.entries.forEach { icon ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    showIconDialog = false
+                                    if (icon != appIcon) {
+                                        appIcon = icon
+                                        switchAppIconAndRestart(ctx, icon)
+                                    }
+                                }
+                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = icon == appIcon,
+                                onClick = {
+                                    showIconDialog = false
+                                    if (icon != appIcon) {
+                                        appIcon = icon
+                                        switchAppIconAndRestart(ctx, icon)
+                                    }
+                                },
+                                colors = RadioButtonDefaults.colors(
+                                    selectedColor = palette.inkPrimary,
+                                    unselectedColor = palette.inkSecondary
+                                )
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(icon.label, style = MaterialTheme.typography.bodyMedium, color = palette.inkPrimary)
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Для применения иконки приложение перезапустится.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.inkSecondary
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = { showIconDialog = false }) { Text("Закрыть", color = palette.inkSecondary) } }
         )
     }
     if (showAgreement) {
@@ -462,13 +507,7 @@ private fun OptionSection(title: String, palette: RecuroPalette, content: @Compo
             style = MaterialTheme.typography.labelSmall,
             color = palette.inkSecondary
         )
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = palette.surfaceContainer,
-            border = BorderStroke(1.dp, glassBorderBrush(palette))
-        ) {
-            Column(modifier = Modifier.fillMaxWidth(), content = content)
-        }
+        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
     }
 }
 
@@ -499,10 +538,17 @@ private fun OptionRow(
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "option_scale"
     )
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer { scaleX = scale; scaleY = scale },
+        shape = RoundedCornerShape(20.dp),
+        color = palette.surfaceContainer,
+        border = BorderStroke(1.dp, glassBorderBrush(palette))
+    ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -534,5 +580,6 @@ private fun OptionRow(
                 tint = palette.inkSecondary
             )
         }
+    }
     }
 }

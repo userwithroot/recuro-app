@@ -52,6 +52,16 @@ val CURRENCIES = listOf(
 fun curOf(code: String): Cur = CURRENCIES.firstOrNull { it.code == code } ?: CURRENCIES[0]
 fun approxRub(s: Sub): Double = s.amount * curOf(s.currency).rubRate
 
+enum class AppIcon(val code: String, val label: String, val aliasName: String) {
+    DEFAULT("default", "Стандартная", ".MainActivityDefault"),
+    LILAC("lilac", "Сиреневая", ".MainActivityLilac");
+
+    companion object {
+        fun fromCode(code: String?): AppIcon =
+            entries.firstOrNull { it.code == code } ?: DEFAULT
+    }
+}
+
 enum class AlertSound(val code: String, val label: String, val channelId: String) {
     SYSTEM("system", "Системный звук", "subs_system"),
     PAY("pay", "Оплата!", "subs_pay"),
@@ -248,6 +258,11 @@ object Prefs {
         AlertSound.fromCode(p(c).getString("alertSound", AlertSound.SYSTEM.code))
     fun setAlertSound(c: Context, sound: AlertSound) =
         p(c).edit().putString("alertSound", sound.code).apply()
+
+    fun appIcon(c: Context): AppIcon =
+        AppIcon.fromCode(p(c).getString("appIcon", AppIcon.DEFAULT.code))
+    fun setAppIcon(c: Context, icon: AppIcon) =
+        p(c).edit().putString("appIcon", icon.code).apply()
 
     fun agreementAccepted(c: Context): Boolean = p(c).getBoolean("agreementAccepted", false)
     fun setAgreementAccepted(c: Context, v: Boolean) = p(c).edit().putBoolean("agreementAccepted", v).apply()

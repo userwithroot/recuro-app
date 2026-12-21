@@ -375,8 +375,8 @@ private fun NavPill(
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "nav_scale"
     )
-    val bg = if (selected) palette.surfaceHigh else Color.Transparent
-    val fg = if (selected) palette.inkPrimary else palette.inkSecondary
+    val bg = if (selected) palette.inkPrimary else Color.Transparent
+    val fg = if (selected) palette.canvas else palette.inkSecondary
 
     Row(
         modifier = modifier
@@ -390,7 +390,13 @@ private fun NavPill(
     ) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = fg)
         Spacer(Modifier.width(6.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, color = fg, maxLines = 1)
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = fg,
+            maxLines = 1
+        )
     }
 }
 
@@ -636,7 +642,7 @@ private fun SubCard(s: Sub, palette: RecuroPalette, gray: Boolean, onClick: () -
                             else -> "Через $days дн."
                         },
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (days <= 3) palette.positive else palette.inkSecondary
+                        color = if (days <= 10) palette.danger else palette.inkSecondary
                     )
                 }
             }
