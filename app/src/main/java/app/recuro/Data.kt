@@ -52,6 +52,17 @@ val CURRENCIES = listOf(
 fun curOf(code: String): Cur = CURRENCIES.firstOrNull { it.code == code } ?: CURRENCIES[0]
 fun approxRub(s: Sub): Double = s.amount * curOf(s.currency).rubRate
 
+enum class AlertSound(val code: String, val label: String, val channelId: String) {
+    SYSTEM("system", "Системный звук", "subs_system"),
+    PAY("pay", "Оплата!", "subs_pay"),
+    RECURO_SOUND("recuro_sound", "recuro Sound", "subs_recuro_sound");
+
+    companion object {
+        fun fromCode(code: String?): AlertSound =
+            entries.firstOrNull { it.code == code } ?: SYSTEM
+    }
+}
+
 enum class SortMode(val code: String, val label: String) {
     SOON("soon", "Ближайшие"),
     LATE("late", "Позже"),
@@ -233,12 +244,18 @@ object Prefs {
     fun sortMode(c: Context): SortMode = SortMode.fromCode(p(c).getString("sortMode", null))
     fun setSortMode(c: Context, m: SortMode) = p(c).edit().putString("sortMode", m.code).apply()
 
+    fun alertSound(c: Context): AlertSound =
+        AlertSound.fromCode(p(c).getString("alertSound", AlertSound.SYSTEM.code))
+    fun setAlertSound(c: Context, sound: AlertSound) =
+        p(c).edit().putString("alertSound", sound.code).apply()
+
     fun agreementAccepted(c: Context): Boolean = p(c).getBoolean("agreementAccepted", false)
     fun setAgreementAccepted(c: Context, v: Boolean) = p(c).edit().putBoolean("agreementAccepted", v).apply()
 
     fun toJson(c: Context) = JSONObject()
         .put("defaultMin", defaultMin(c))
         .put("themeMode", themeMode(c).code)
+        .put("alertSound", alertSound(c).code)
         .toString()
 
     fun fromJson(c: Context, s: String) {
@@ -246,6 +263,7 @@ object Prefs {
             val o = JSONObject(s)
             if (o.has("defaultMin")) setDefaultMin(c, o.getInt("defaultMin"))
             if (o.has("themeMode")) setThemeMode(c, ThemeMode.fromCode(o.optString("themeMode")))
+            if (o.has("alertSound")) setAlertSound(c, AlertSound.fromCode(o.optString("alertSound")))
         } catch (e: Exception) { }
     }
 }

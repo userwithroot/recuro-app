@@ -204,6 +204,8 @@ fun OptionsScreen(
     val scope = rememberCoroutineScope()
     var defMin by remember { mutableStateOf(Prefs.defaultMin(ctx)) }
     var showTime by remember { mutableStateOf(false) }
+    var alertSound by remember { mutableStateOf(Prefs.alertSound(ctx)) }
+    var showSound by remember { mutableStateOf(false) }
     var showTheme by remember { mutableStateOf(false) }
     var showAgreement by remember { mutableStateOf(false) }
     var showPrivacy by remember { mutableStateOf(false) }
@@ -271,6 +273,14 @@ fun OptionsScreen(
                 subtitle = "Для новых подписок",
                 value = timeText(defMin),
                 onClick = { showTime = true }
+            )
+            OptionDivider(palette)
+            OptionRow(
+                palette = palette,
+                icon = Icons.Outlined.Notifications,
+                title = "Звук уведомления",
+                subtitle = alertSound.label,
+                onClick = { showSound = true }
             )
             OptionDivider(palette)
             OptionRow(
@@ -365,7 +375,7 @@ fun OptionsScreen(
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = palette.surfaceHigh,
-                    border = BorderStroke(1.dp, palette.hairline)
+                    border = BorderStroke(1.dp, glassBorderBrush(palette))
                 ) {
                     Text(
                         text = text,
@@ -381,6 +391,51 @@ fun OptionsScreen(
 
     if (showTheme) {
         ThemeDialog(themeMode, palette, { onThemeChange(it); showTheme = false }) { showTheme = false }
+    }
+    if (showSound) {
+        AlertDialog(
+            onDismissRequest = { showSound = false },
+            containerColor = palette.surfaceHigh,
+            tonalElevation = 0.dp,
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("Звук уведомления", style = MaterialTheme.typography.titleLarge, color = palette.inkPrimary) },
+            text = {
+                Column {
+                    AlertSound.entries.forEach { s ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    Prefs.setAlertSound(ctx, s)
+                                    alertSound = s
+                                    Notifier.ensureChannel(ctx)
+                                    showSound = false
+                                }
+                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = s == alertSound,
+                                onClick = {
+                                    Prefs.setAlertSound(ctx, s)
+                                    alertSound = s
+                                    Notifier.ensureChannel(ctx)
+                                    showSound = false
+                                },
+                                colors = RadioButtonDefaults.colors(
+                                    selectedColor = palette.inkPrimary,
+                                    unselectedColor = palette.inkSecondary
+                                )
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(s.label, style = MaterialTheme.typography.bodyMedium, color = palette.inkPrimary)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showSound = false }) { Text("Закрыть", color = palette.inkSecondary) } }
+        )
     }
     if (showTime) {
         TimeDialog(
@@ -410,7 +465,7 @@ private fun OptionSection(title: String, palette: RecuroPalette, content: @Compo
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = palette.surfaceContainer,
-            border = BorderStroke(1.dp, palette.hairline)
+            border = BorderStroke(1.dp, glassBorderBrush(palette))
         ) {
             Column(modifier = Modifier.fillMaxWidth(), content = content)
         }

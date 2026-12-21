@@ -61,8 +61,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -101,6 +104,40 @@ private fun dateText(d: LocalDate) =
 
 private fun periodText(p: String) = if (p == "Y") "в год" else "в мес."
 private fun daysLeft(d: LocalDate): Long = ChronoUnit.DAYS.between(LocalDate.now(), d).coerceAtLeast(0)
+
+@Composable
+private fun GlassBackdrop(palette: RecuroPalette, content: @Composable () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(palette.canvas)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(340.dp)
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(palette.glowPrimary, Color.Transparent),
+                        center = androidx.compose.ui.geometry.Offset(220f, 90f),
+                        radius = 780f
+                    )
+                )
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .size(320.dp)
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(palette.glowSecondary, Color.Transparent),
+                        radius = 620f
+                    )
+                )
+        )
+        content()
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -182,7 +219,7 @@ fun App() {
         }
 
         Scaffold(
-            containerColor = palette.canvas,
+            containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets.safeDrawing,
             topBar = {
                 TopAppBar(
@@ -226,8 +263,8 @@ fun App() {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(24.dp),
-                        color = palette.surfaceContainer.copy(alpha = 0.95f),
-                        border = BorderStroke(1.dp, palette.hairline)
+                        color = palette.surfaceHigh,
+                        border = BorderStroke(1.dp, glassBorderBrush(palette))
                     ) {
                         Row(
                             modifier = Modifier
@@ -240,7 +277,7 @@ fun App() {
                                 selected = tab == 0,
                                 label = "Список",
                                 icon = Icons.Outlined.FormatListBulleted,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).glassScrollbar(rememberLazyListState(), palette),
                                 onClick = { go(0) }
                             )
                             NavPill(
@@ -248,7 +285,7 @@ fun App() {
                                 selected = tab == 1,
                                 label = if (editing != null) "Правка" else "Добавить",
                                 icon = Icons.Outlined.Add,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).glassScrollbar(rememberLazyListState(), palette),
                                 onClick = { go(1) }
                             )
                             NavPill(
@@ -256,7 +293,7 @@ fun App() {
                                 selected = tab == 2,
                                 label = "Опции",
                                 icon = Icons.Outlined.Tune,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).glassScrollbar(rememberLazyListState(), palette),
                                 onClick = { go(2) }
                             )
                         }
@@ -264,6 +301,7 @@ fun App() {
                 }
             }
         ) { pad ->
+            GlassBackdrop(palette) {
             AnimatedContent(
                 targetState = tab,
                 modifier = Modifier
@@ -394,7 +432,7 @@ fun ListScreen(
                 .animateContentSize(),
             shape = RoundedCornerShape(24.dp),
             color = palette.surfaceContainer,
-            border = BorderStroke(1.dp, palette.hairline)
+            border = BorderStroke(1.dp, glassBorderBrush(palette))
         ) {
             Column(modifier = Modifier.padding(20.dp)) {
                 Text(
@@ -482,7 +520,7 @@ fun ListScreen(
                     Surface(
                         shape = CircleShape,
                         color = palette.surfaceContainer,
-                        border = BorderStroke(1.dp, palette.hairline)
+                        border = BorderStroke(1.dp, glassBorderBrush(palette))
                     ) {
                         Icon(
                             Icons.Outlined.FormatListBulleted,
@@ -503,8 +541,8 @@ fun ListScreen(
             }
         } else {
             LazyColumn(
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(bottom = 16.dp),
+                modifier = Modifier.weight(1f).glassScrollbar(rememberLazyListState(), palette),
+                contentPadding = PaddingValues(bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (active.isEmpty()) {
@@ -523,7 +561,7 @@ fun ListScreen(
                             modifier = Modifier.fillMaxWidth().clickable { showInactive = !showInactive },
                             shape = RoundedCornerShape(16.dp),
                             color = palette.surfaceLow,
-                            border = BorderStroke(1.dp, palette.hairline)
+                            border = BorderStroke(1.dp, glassBorderBrush(palette))
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -548,6 +586,7 @@ fun ListScreen(
                     }
                 }
             }
+            }
         }
     }
 }
@@ -570,7 +609,7 @@ private fun SubCard(s: Sub, palette: RecuroPalette, gray: Boolean, onClick: () -
             .clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick),
         shape = RoundedCornerShape(20.dp),
         color = palette.surfaceContainer,
-        border = BorderStroke(1.dp, palette.hairline)
+        border = BorderStroke(1.dp, glassBorderBrush(palette))
     ) {
         Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Logo(s.logo, 48, palette, gray)
@@ -726,7 +765,7 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = palette.surfaceContainer,
-            border = BorderStroke(1.dp, palette.hairline)
+            border = BorderStroke(1.dp, glassBorderBrush(palette))
         ) {
             Row(
                 modifier = Modifier
@@ -762,7 +801,7 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
             OutlinedTextField(
                 value = amount,
                 onValueChange = { amount = it },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).glassScrollbar(rememberLazyListState(), palette),
                 label = { Text("Стоимость") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -774,7 +813,7 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
                     onClick = { showCur = true },
                     modifier = Modifier.height(56.dp),
                     shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, palette.hairline),
+                    border = BorderStroke(1.dp, glassBorderBrush(palette)),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.inkPrimary)
                 ) {
                     Text("${curOf(currency).symbol} $currency")
@@ -801,14 +840,14 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
                 onClick = { showDate = true },
                 modifier = Modifier.weight(1.4f).height(48.dp),
                 shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, palette.hairline),
+                border = BorderStroke(1.dp, glassBorderBrush(palette)),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.inkPrimary)
             ) { Text(dateText(LocalDate.ofEpochDay(day))) }
             OutlinedButton(
                 onClick = { showTime = true },
                 modifier = Modifier.weight(1f).height(48.dp),
                 shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, palette.hairline),
+                border = BorderStroke(1.dp, glassBorderBrush(palette)),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.inkPrimary)
             ) { Text(timeText(min)) }
         }
@@ -855,7 +894,7 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = palette.surfaceContainer,
-                border = BorderStroke(1.dp, palette.hairline)
+                border = BorderStroke(1.dp, glassBorderBrush(palette))
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),

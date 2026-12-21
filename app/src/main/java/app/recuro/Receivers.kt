@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.AudioAttributes
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -18,9 +19,40 @@ import androidx.core.content.FileProvider
 import java.io.File
 
 object Notifier {
+    private fun soundUri(c: Context, resId: Int): Uri =
+        Uri.parse("android.resource://${c.packageName}/$resId")
+
     fun ensureChannel(c: Context) {
-        c.getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel("subs", "Напоминания о подписках", NotificationManager.IMPORTANCE_HIGH)
+        val nm = c.getSystemService(NotificationManager::class.java)
+        val audioAttrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+
+        nm.createNotificationChannel(
+            NotificationChannel(
+                AlertSound.SYSTEM.channelId,
+                "Напоминания (системный звук)",
+                NotificationManager.IMPORTANCE_HIGH
+            )
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(
+                AlertSound.PAY.channelId,
+                "Напоминания (Оплата!)",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                setSound(soundUri(c, R.raw.pay_alert), audioAttrs)
+            }
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(
+                AlertSound.RECURO_SOUND.channelId,
+                "Напоминания (recuro Sound)",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                setSound(soundUri(c, R.raw.recuro_sound), audioAttrs)
+            }
         )
     }
 
@@ -28,11 +60,12 @@ object Notifier {
 
     fun show(c: Context, id: Int, title: String, text: String, largeIcon: Bitmap? = null) {
         ensureChannel(c)
+        val channelId = Prefs.alertSound(c).channelId
         val open = PendingIntent.getActivity(
             c, id, Intent(c, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val icon = largeIcon ?: BitmapFactory.decodeResource(c.resources, R.drawable.logo_mark)
-        val n = NotificationCompat.Builder(c, "subs")
+        val n = NotificationCompat.Builder(c, channelId)
             .setSmallIcon(R.drawable.ic_stat_recuro)
             .setColor(0xFF8F75E4.toInt())
             .setLargeIcon(icon)
