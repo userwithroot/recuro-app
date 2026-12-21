@@ -63,9 +63,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -277,7 +275,7 @@ fun App() {
                                 selected = tab == 0,
                                 label = "Список",
                                 icon = Icons.Outlined.FormatListBulleted,
-                                modifier = Modifier.weight(1f).glassScrollbar(rememberLazyListState(), palette),
+                                modifier = Modifier.weight(1f),
                                 onClick = { go(0) }
                             )
                             NavPill(
@@ -285,7 +283,7 @@ fun App() {
                                 selected = tab == 1,
                                 label = if (editing != null) "Правка" else "Добавить",
                                 icon = Icons.Outlined.Add,
-                                modifier = Modifier.weight(1f).glassScrollbar(rememberLazyListState(), palette),
+                                modifier = Modifier.weight(1f),
                                 onClick = { go(1) }
                             )
                             NavPill(
@@ -293,7 +291,7 @@ fun App() {
                                 selected = tab == 2,
                                 label = "Опции",
                                 icon = Icons.Outlined.Tune,
-                                modifier = Modifier.weight(1f).glassScrollbar(rememberLazyListState(), palette),
+                                modifier = Modifier.weight(1f),
                                 onClick = { go(2) }
                             )
                         }
@@ -540,8 +538,10 @@ fun ListScreen(
                 }
             }
         } else {
+            val listState = rememberLazyListState()
             LazyColumn(
-                modifier = Modifier.weight(1f).glassScrollbar(rememberLazyListState(), palette),
+                state = listState,
+                modifier = Modifier.weight(1f).glassScrollbar(listState, palette),
                 contentPadding = PaddingValues(bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -801,7 +801,7 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
             OutlinedTextField(
                 value = amount,
                 onValueChange = { amount = it },
-                modifier = Modifier.weight(1f).glassScrollbar(rememberLazyListState(), palette),
+                modifier = Modifier.weight(1f),
                 label = { Text("Стоимость") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
