@@ -1,3 +1,5 @@
+import java.time.LocalDate
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -16,7 +18,7 @@ android {
         versionCode = vc
         versionName = "1.$vc"
         // месяц сборки для экрана «Опции» (обновляется при каждой сборке)
-        resValue("string", "build_month", java.time.LocalDate.now().toString().substring(0, 7))
+        resValue("string", "build_month", LocalDate.now().toString().substring(0, 7))
     }
 
     // Фиксированный ключ: все сборки подписаны одинаково, поэтому обновляются поверх друг друга.
