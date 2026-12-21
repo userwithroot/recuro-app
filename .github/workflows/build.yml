@@ -1,6 +1,4 @@
-
 name: Build APK
-
 on:
   push:
     paths:
@@ -15,47 +13,18 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
-
-            - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: |
-            platform-tools
-            platforms;android-34
-            build-tools;34.0.0
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.7
-
-      - name: Build Release
-        run: gradle assembleRelease -Pvc=${{ github.run_number }}
-
-      - name: Find and rename APK
-        run: |
-          APK=$(find app/build/outputs/apk/release -type f -name "*.apk" | head -n 1)
-
-          if [ -z "$APK" ]; then
-            echo "APK not found!"
-            find app/build/outputs -type f
-            exit 1
-          fi
-
-          echo "Found APK: $APK"
-          cp "$APK" recuro-app.apk
-
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+      - run: gradle assembleRelease -Pvc=${{ github.run_number }}
+      - run: mv app/build/outputs/apk/release/app-release.apk recuro-app.apk
+      - uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ github.run_number }}
           name: Версия ${{ github.run_number }}
