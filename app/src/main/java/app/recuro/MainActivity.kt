@@ -354,6 +354,7 @@ fun App() {
                     )
                 }
             }
+            }
         }
     }
 }
@@ -585,7 +586,6 @@ fun ListScreen(
                         items(inactive, key = { "i${it.id}" }) { s -> SubCard(s, palette, true) { onClick(s) } }
                     }
                 }
-            }
             }
         }
     }
