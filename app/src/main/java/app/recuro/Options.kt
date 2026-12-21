@@ -324,7 +324,7 @@ fun OptionsScreen(
                             msg = null
                             val found = onUpdateCheck()
                             checking = false
-                            msg = if (found == null) "Новых обновлений не найдено."
+                            if (found == null) android.widget.Toast.makeText(ctx, "Обновлений нет", android.widget.Toast.LENGTH_SHORT).show()
                             else "Доступна новая версия ${found.version} — откройте окно обновления."
                         }
                     }

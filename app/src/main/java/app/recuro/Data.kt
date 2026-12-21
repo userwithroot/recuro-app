@@ -161,23 +161,35 @@ object Store {
     private val BACKUP_MAGIC = byteArrayOf('R'.code.toByte(), 'C'.code.toByte(), 'R'.code.toByte(), '1'.code.toByte())
 
     /** Бэкап в фирменном формате Recuro (.recuro): заголовок RCR1 + ZIP с базой, логотипами и настройками. */
-    fun export(c: Context, uri: Uri) {
-        c.contentResolver.openOutputStream(uri)?.use { out ->
-            out.write(BACKUP_MAGIC)
-            ZipOutputStream(out).use { z ->
+    fun export(c: Context, uri: Uri): Boolean = try {
+        val tmp = File(c.cacheDir, "backup_tmp_${System.currentTimeMillis()}.recuro")
+        FileOutputStream(tmp).use { out ->
+            out.write(byteArrayOf('R'.code.toByte(), 'C'.code.toByte(), 'R'.code.toByte(), '1'.code.toByte()))
+            ZipOutputStream(out.buffered()).use { z ->
                 z.putNextEntry(ZipEntry("subs.json"))
                 z.write(dbFile(c).takeIf { it.exists() }?.readBytes() ?: "[]".toByteArray())
                 z.closeEntry()
                 z.putNextEntry(ZipEntry("settings.json"))
                 z.write(Prefs.toJson(c).toByteArray())
                 z.closeEntry()
-                logosDir(c).listFiles()?.forEach {
-                    z.putNextEntry(ZipEntry("logos/${it.name}"))
-                    z.write(it.readBytes())
-                    z.closeEntry()
+                logosDir(c).listFiles()?.forEach { f ->
+                    if (f.isFile) {
+                        z.putNextEntry(ZipEntry("logos/${f.name}"))
+                        z.write(f.readBytes())
+                        z.closeEntry()
+                    }
                 }
             }
         }
+        val outStream = c.contentResolver.openOutputStream(uri, "rwt") ?: c.contentResolver.openOutputStream(uri)
+        outStream?.use { dst ->
+            tmp.inputStream().use { src -> src.copyTo(dst) }
+            dst.flush()
+        } ?: return false
+        tmp.delete()
+        true
+    } catch (e: Exception) {
+        false
     }
 
     fun restore(c: Context, uri: Uri) {
@@ -209,7 +221,7 @@ object Prefs {
     fun setDefaultMin(c: Context, v: Int) = p(c).edit().putInt("defaultMin", v).apply()
 
     fun themeMode(c: Context): ThemeMode =
-        ThemeMode.fromCode(p(c).getString("themeMode", ThemeMode.DARK.code))
+        ThemeMode.fromCode(p(c).getString("themeMode", ThemeMode.SYSTEM.code))
     fun setThemeMode(c: Context, mode: ThemeMode) =
         p(c).edit().putString("themeMode", mode.code).apply()
 

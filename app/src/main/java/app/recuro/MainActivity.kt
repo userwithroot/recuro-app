@@ -168,9 +168,9 @@ fun App() {
                     text = { Text("Вышла версия Recuro (${u.version}). Скачать и установить?", color = palette.inkSecondary) },
                     confirmButton = {
                         TextButton(onClick = {
-                            ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u.url)))
+                            UpdateDownloader.enqueue(ctx, u.version, u.url)
                             updateDialog = false
-                        }) { Text("Скачать", color = palette.inkPrimary) }
+                        }) { Text("Загрузить", color = palette.inkPrimary) }
                     },
                     dismissButton = {
                         TextButton(onClick = { updateDialog = false }) {
@@ -439,7 +439,7 @@ fun ListScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Мои подписки", style = MaterialTheme.typography.titleLarge, color = palette.inkPrimary)
+            Text("Мои подписки · ${activeSubs.size}", style = MaterialTheme.typography.titleLarge, color = palette.inkPrimary)
             Box {
                 TextButton(onClick = { sortMenu = true }) {
                     Icon(
