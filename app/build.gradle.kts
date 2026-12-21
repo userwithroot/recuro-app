@@ -15,6 +15,8 @@ android {
         targetSdk = 34
         versionCode = vc
         versionName = "1.$vc"
+        // месяц сборки для экрана «Опции» (обновляется при каждой сборке)
+        resValue("string", "build_month", java.time.LocalDate.now().toString().substring(0, 7))
     }
 
     // Фиксированный ключ: все сборки подписаны одинаково, поэтому обновляются поверх друг друга.
@@ -38,7 +40,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        resValues = true
+    }
     composeOptions { kotlinCompilerExtensionVersion = "1.5.14" }
 }
 

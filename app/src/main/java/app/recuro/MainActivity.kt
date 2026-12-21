@@ -45,6 +45,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.Image
@@ -55,15 +62,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -105,6 +116,7 @@ fun App() {
     var formKey by remember { mutableStateOf(0) }
     var update by remember { mutableStateOf<Update?>(null) }
     var updateDialog by remember { mutableStateOf(false) }
+    var sortMode by remember { mutableStateOf(Prefs.sortMode(ctx)) }
 
     val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     LaunchedEffect(Unit) {
@@ -194,7 +206,7 @@ fun App() {
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
-                            Text("Recuro", fontWeight = FontWeight.SemiBold, color = palette.inkPrimary)
+                            Text("recuro", fontWeight = FontWeight.SemiBold, color = palette.inkPrimary)
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -270,7 +282,7 @@ fun App() {
                 label = "tab_transition"
             ) { currentTab ->
                 when (currentTab) {
-                    0 -> ListScreen(subs, palette) { editing = it; formKey++; tab = 1 }
+                    0 -> ListScreen(subs, palette, sortMode, { sortMode = it; Prefs.setSortMode(ctx, it) }) { editing = it; formKey++; tab = 1 }
                     1 -> key(formKey) {
                         FormScreen(
                             init = editing,
@@ -346,11 +358,29 @@ private fun NavPill(
 }
 
 @Composable
-fun ListScreen(subs: List<Sub>, palette: RecuroPalette = RecuroTokens.Dark, onClick: (Sub) -> Unit) {
-    val sorted = subs.sortedWith(compareBy({ nextDate(it) }, { it.remindMin }))
-    val perMonth = subs.filter { it.period != "Y" }.sumOf { it.amount }
-    val perYear = perMonth * 12.0
-    val listState = rememberLazyListState()
+fun ListScreen(
+    subs: List<Sub>,
+    palette: RecuroPalette,
+    sortMode: SortMode,
+    onSortChange: (SortMode) -> Unit,
+    onClick: (Sub) -> Unit
+) {
+    val active = subs.filter { it.active }
+    val inactive = subs.filter { !it.active }.sortedBy { it.name.lowercase() }
+    val sorted = when (sortMode) {
+        SortMode.SOON -> active.sortedWith(compareBy({ nextDate(it) }, { it.remindMin }))
+        SortMode.LATE -> active.sortedWith(compareBy<Sub>({ nextDate(it) }, { it.remindMin }).reversed())
+        SortMode.EXPENSIVE -> active.sortedByDescending { approxRub(it) }
+        SortMode.CHEAP -> active.sortedBy { approxRub(it) }
+    }
+    val monthly = active.groupBy { it.currency }
+        .mapValues { (_, l) -> l.sumOf { if (it.period == "Y") it.amount / 12 else it.amount } }
+    val order = monthly.keys.sortedWith(compareBy({ it != "RUB" }, { it }))
+    val primary = order.firstOrNull() ?: "RUB"
+    val perMonth = monthly[primary] ?: 0.0
+    val others = order.drop(1).joinToString(" · ") { money(monthly[it] ?: 0.0, it) }
+    var showInactive by remember { mutableStateOf(false) }
+    var sortMenu by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -374,10 +404,14 @@ fun ListScreen(subs: List<Sub>, palette: RecuroPalette = RecuroTokens.Dark, onCl
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    money(perMonth),
+                    money(perMonth, primary),
                     style = MaterialTheme.typography.headlineLarge,
                     color = palette.inkPrimary
                 )
+                if (others.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text("Ещё: $others", style = MaterialTheme.typography.bodySmall, color = palette.inkSecondary)
+                }
                 Spacer(Modifier.height(14.dp))
                 HorizontalDivider(thickness = 1.dp, color = palette.hairline.copy(alpha = 0.7f))
                 Spacer(Modifier.height(12.dp))
@@ -387,12 +421,12 @@ fun ListScreen(subs: List<Sub>, palette: RecuroPalette = RecuroTokens.Dark, onCl
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        "${subs.size} ${subscriptionWord(subs.size)}",
+                        "${active.size} ${subscriptionWord(active.size)}",
                         style = MaterialTheme.typography.labelMedium,
                         color = palette.inkPrimary
                     )
                     Text(
-                        "≈ ${money(perYear)} / год",
+                        "≈ ${money(perMonth * 12, primary)} / год",
                         style = MaterialTheme.typography.labelMedium,
                         color = palette.inkSecondary
                     )
@@ -400,12 +434,44 @@ fun ListScreen(subs: List<Sub>, palette: RecuroPalette = RecuroTokens.Dark, onCl
             }
         }
 
-        Text(
-            "Мои подписки",
-            style = MaterialTheme.typography.titleLarge,
-            color = palette.inkPrimary
-        )
-        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Мои подписки", style = MaterialTheme.typography.titleLarge, color = palette.inkPrimary)
+            Box {
+                TextButton(onClick = { sortMenu = true }) {
+                    Icon(
+                        Icons.Outlined.SwapVert,
+                        contentDescription = "Сортировка",
+                        modifier = Modifier.size(18.dp),
+                        tint = palette.inkSecondary
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(sortMode.label, style = MaterialTheme.typography.labelMedium, color = palette.inkSecondary)
+                }
+                DropdownMenu(
+                    expanded = sortMenu,
+                    onDismissRequest = { sortMenu = false },
+                    modifier = Modifier.background(palette.surfaceHigh)
+                ) {
+                    SortMode.entries.forEach { m ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    (if (m == sortMode) "✓ " else "") + m.label,
+                                    fontWeight = if (m == sortMode) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = palette.inkPrimary
+                                )
+                            },
+                            onClick = { onSortChange(m); sortMenu = false }
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
 
         if (subs.isEmpty()) {
             Box(
@@ -437,93 +503,121 @@ fun ListScreen(subs: List<Sub>, palette: RecuroPalette = RecuroTokens.Dark, onCl
             }
         } else {
             LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .weight(1f)
-                    .autoHideLazyScrollbar(listState, palette.inkSecondary),
+                modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(sorted, key = { it.id }) { s ->
-                    val date = nextDate(s)
-                    val days = daysLeft(date)
-                    val interaction = remember { MutableInteractionSource() }
-                    val pressed by interaction.collectIsPressedAsState()
-                    val scale by animateFloatAsState(
-                        targetValue = if (pressed) 0.985f else 1f,
-                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                        label = "sub_scale"
-                    )
-
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .graphicsLayer { scaleX = scale; scaleY = scale }
-                            .animateContentSize()
-                            .clickable(
-                                interactionSource = interaction,
-                                indication = LocalIndication.current,
-                                onClick = { onClick(s) }
-                            ),
-                        shape = RoundedCornerShape(20.dp),
-                        color = palette.surfaceContainer,
-                        border = BorderStroke(1.dp, palette.hairline)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                if (active.isEmpty()) {
+                    item(key = "no_active") {
+                        Text(
+                            "Активных подписок нет.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.inkSecondary
+                        )
+                    }
+                }
+                items(sorted, key = { "a${it.id}" }) { s -> SubCard(s, palette, false) { onClick(s) } }
+                if (inactive.isNotEmpty()) {
+                    item(key = "inactive_header") {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().clickable { showInactive = !showInactive },
+                            shape = RoundedCornerShape(16.dp),
+                            color = palette.surfaceLow,
+                            border = BorderStroke(1.dp, palette.hairline)
                         ) {
-                            Logo(s.logo, 48, palette)
-                            Spacer(Modifier.width(14.dp))
-                            Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Text(
-                                    s.name,
+                                    "Деактивированные · ${inactive.size}",
                                     style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = palette.inkPrimary
+                                    color = palette.inkSecondary,
+                                    modifier = Modifier.weight(1f)
                                 )
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    dateText(date),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = palette.inkSecondary
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    when (days) {
-                                        0L -> "Сегодня"
-                                        1L -> "Завтра"
-                                        else -> "Через $days дн."
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (days <= 3) palette.positive else palette.inkSecondary
+                                Icon(
+                                    if (showInactive) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                                    contentDescription = null,
+                                    tint = palette.inkSecondary
                                 )
                             }
-                            Spacer(Modifier.width(8.dp))
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text(
-                                    money(s.amount),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = palette.inkPrimary
-                                )
-                                Text(
-                                    periodText(s.period),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = palette.inkSecondary
-                                )
-                            }
-                            Spacer(Modifier.width(4.dp))
-                            Icon(
-                                Icons.Outlined.ChevronRight,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                                tint = palette.inkSecondary
-                            )
                         }
+                    }
+                    if (showInactive) {
+                        items(inactive, key = { "i${it.id}" }) { s -> SubCard(s, palette, true) { onClick(s) } }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SubCard(s: Sub, palette: RecuroPalette, gray: Boolean, onClick: () -> Unit) {
+    val date = nextDate(s)
+    val days = daysLeft(date)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.985f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "sub_scale"
+    )
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick),
+        shape = RoundedCornerShape(20.dp),
+        color = palette.surfaceContainer,
+        border = BorderStroke(1.dp, palette.hairline)
+    ) {
+        Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Logo(s.logo, 48, palette, gray)
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    s.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (gray) palette.inkSecondary else palette.inkPrimary
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    if (gray) "Не активна" else dateText(date),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.inkSecondary
+                )
+                if (!gray) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        when (days) {
+                            0L -> "Сегодня"
+                            1L -> "Завтра"
+                            else -> "Через $days дн."
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (days <= 3) palette.positive else palette.inkSecondary
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    money(s.amount, s.currency),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (gray) palette.inkSecondary else palette.inkPrimary
+                )
+                Text(periodText(s.period), style = MaterialTheme.typography.labelSmall, color = palette.inkSecondary)
+            }
+            Spacer(Modifier.width(4.dp))
+            Icon(
+                Icons.Outlined.ChevronRight,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = palette.inkSecondary
+            )
         }
     }
 }
@@ -535,7 +629,7 @@ private fun subscriptionWord(n: Int) = when {
 }
 
 @Composable
-fun Logo(name: String?, size: Int, palette: RecuroPalette = RecuroTokens.Dark) {
+fun Logo(name: String?, size: Int, palette: RecuroPalette = RecuroTokens.Dark, gray: Boolean = false) {
     val ctx = LocalContext.current
     val bmp = remember(name) { name?.let { BitmapFactory.decodeFile(Store.logoFile(ctx, it).path)?.asImageBitmap() } }
     Box(
@@ -547,10 +641,33 @@ fun Logo(name: String?, size: Int, palette: RecuroPalette = RecuroTokens.Dark) {
         contentAlignment = Alignment.Center
     ) {
         if (bmp != null) {
-            Image(bmp, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Image(
+                bmp,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                alpha = if (gray) 0.7f else 1f,
+                colorFilter = if (gray) ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }) else null
+            )
         } else {
             Icon(Icons.Outlined.Image, contentDescription = null, tint = palette.inkSecondary)
         }
+    }
+}
+
+@Composable
+private fun LogoChoice(palette: RecuroPalette, icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = palette.inkPrimary)
+        Spacer(Modifier.width(12.dp))
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = palette.inkPrimary)
     }
 }
 
@@ -569,6 +686,16 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
     var logo by remember { mutableStateOf(init?.logo) }
     var showDate by remember { mutableStateOf(false) }
     var showTime by remember { mutableStateOf(false) }
+    var currency by remember { mutableStateOf(init?.currency ?: "RUB") }
+    var active by remember { mutableStateOf(init?.active ?: true) }
+    var showCur by remember { mutableStateOf(false) }
+    var showLogoMenu by remember { mutableStateOf(false) }
+    var showLink by remember { mutableStateOf(false) }
+    var link by remember { mutableStateOf("") }
+    var linkError by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) Store.saveLogo(ctx, uri)?.let { logo = it }
     }
@@ -587,7 +714,6 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(scroll)
-            .autoHideVerticalScrollbar(scroll, palette.inkSecondary)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -605,7 +731,7 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                    .clickable { showLogoMenu = true }
                     .padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -632,16 +758,42 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
             shape = RoundedCornerShape(16.dp),
             colors = fieldColors
         )
-        OutlinedTextField(
-            value = amount,
-            onValueChange = { amount = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Стоимость, ₽") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            shape = RoundedCornerShape(16.dp),
-            colors = fieldColors
-        )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = amount,
+                onValueChange = { amount = it },
+                modifier = Modifier.weight(1f),
+                label = { Text("Стоимость") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                shape = RoundedCornerShape(16.dp),
+                colors = fieldColors
+            )
+            Box {
+                OutlinedButton(
+                    onClick = { showCur = true },
+                    modifier = Modifier.height(56.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, palette.hairline),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.inkPrimary)
+                ) {
+                    Text("${curOf(currency).symbol} $currency")
+                    Icon(Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.size(18.dp))
+                }
+                DropdownMenu(
+                    expanded = showCur,
+                    onDismissRequest = { showCur = false },
+                    modifier = Modifier.background(palette.surfaceHigh)
+                ) {
+                    CURRENCIES.forEach { c ->
+                        DropdownMenuItem(
+                            text = { Text("${c.symbol}  ${c.code} · ${c.name}", color = palette.inkPrimary) },
+                            onClick = { currency = c.code; showCur = false }
+                        )
+                    }
+                }
+            }
+        }
 
         Text("Дата и время", style = MaterialTheme.typography.labelSmall, color = palette.inkSecondary)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -699,6 +851,39 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
             )
         }
 
+        if (init != null) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = palette.surfaceContainer,
+                border = BorderStroke(1.dp, palette.hairline)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Подписка активна", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = palette.inkPrimary)
+                        Text(
+                            if (active) "Напоминания включены" else "Скрыта из основного списка, без напоминаний",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.inkSecondary
+                        )
+                    }
+                    Switch(
+                        checked = active,
+                        onCheckedChange = { active = it },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = palette.canvas,
+                            checkedTrackColor = palette.inkPrimary,
+                            uncheckedThumbColor = palette.inkSecondary,
+                            uncheckedTrackColor = palette.surfaceHigh,
+                            uncheckedBorderColor = palette.hairline
+                        )
+                    )
+                }
+            }
+        }
+
         Spacer(Modifier.height(4.dp))
         Button(
             onClick = {
@@ -710,7 +895,9 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
                         day,
                         logo,
                         period,
-                        min
+                        min,
+                        currency,
+                        active
                     )
                 )
             },
@@ -733,6 +920,88 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
             ) { Text("Удалить подписку") }
         }
         Spacer(Modifier.height(12.dp))
+    }
+
+    if (showLogoMenu) {
+        AlertDialog(
+            onDismissRequest = { showLogoMenu = false },
+            containerColor = palette.surfaceHigh,
+            tonalElevation = 0.dp,
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("Логотип подписки", style = MaterialTheme.typography.titleLarge, color = palette.inkPrimary) },
+            text = {
+                Column {
+                    LogoChoice(palette, Icons.Outlined.PhotoLibrary, "Выбрать из галереи") {
+                        showLogoMenu = false
+                        pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }
+                    LogoChoice(palette, Icons.Outlined.Link, "Вставить по ссылке") {
+                        showLogoMenu = false; linkError = null; showLink = true
+                    }
+                    if (logo != null) {
+                        LogoChoice(palette, Icons.Outlined.Close, "Убрать логотип") {
+                            logo = null; showLogoMenu = false
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showLogoMenu = false }) { Text("Закрыть", color = palette.inkSecondary) } }
+        )
+    }
+    if (showLink) {
+        AlertDialog(
+            onDismissRequest = { if (!loading) showLink = false },
+            containerColor = palette.surfaceHigh,
+            tonalElevation = 0.dp,
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("Логотип по ссылке", style = MaterialTheme.typography.titleLarge, color = palette.inkPrimary) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = link,
+                        onValueChange = { link = it; linkError = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Ссылка на изображение") },
+                        singleLine = true,
+                        enabled = !loading,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = fieldColors
+                    )
+                    TextButton(onClick = {
+                        clipboard.getText()?.text?.let { link = it.trim(); linkError = null }
+                    }) {
+                        Icon(Icons.Outlined.ContentPaste, contentDescription = null, modifier = Modifier.size(18.dp), tint = palette.inkPrimary)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Вставить из буфера", color = palette.inkPrimary)
+                    }
+                    linkError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = palette.danger) }
+                    if (loading) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = palette.inkPrimary)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = link.isNotBlank() && !loading,
+                    onClick = {
+                        loading = true
+                        linkError = null
+                        scope.launch {
+                            val n = withContext(Dispatchers.IO) { Store.downloadLogo(ctx, link) }
+                            loading = false
+                            if (n != null) {
+                                logo = n; showLink = false; link = ""
+                            } else {
+                                linkError = "Не удалось загрузить изображение. Проверьте ссылку."
+                            }
+                        }
+                    }
+                ) { Text("Загрузить", color = palette.inkPrimary) }
+            },
+            dismissButton = {
+                TextButton(onClick = { if (!loading) showLink = false }) { Text("Отмена", color = palette.inkSecondary) }
+            }
+        )
     }
 
     if (showDate) {

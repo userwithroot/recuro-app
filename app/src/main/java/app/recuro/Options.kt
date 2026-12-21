@@ -1,5 +1,6 @@
 package app.recuro
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Refresh
@@ -44,79 +46,123 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.pm.PackageInfoCompat
 import kotlinx.coroutines.launch
 
+private val AGREEMENT_TEXT = listOf(
+    "Приложение Recuro полностью бесплатное: в нём нет рекламы, платных функций и подписок. Используя Приложение, вы соглашаетесь с условиями ниже.",
+    "1. Назначение. Recuro помогает вести список ваших подписок и напоминает о предстоящих платежах. Приложение не списывает деньги, не подключается к банковским счетам и не оформляет и не отменяет подписки в сторонних сервисах.",
+    "2. Данные. Все записи о подписках, логотипы и настройки хранятся только на вашем устройстве. Вы сами отвечаете за точность введённых сумм, валют и дат.",
+    "3. Резервные копии. Создание и восстановление копии выполняются только по вашему действию. Вы отвечаете за хранение файла копии. При восстановлении текущие данные заменяются данными из файла.",
+    "4. Уведомления. Напоминания приходят через систему Android. Их своевременная доставка зависит от разрешений, режима энергосбережения и настроек вашего устройства.",
+    "5. Обновления и интернет. Приложение может обращаться к GitHub, чтобы проверить новую версию, и загружать изображение по ссылке, которую вы укажете. Установка обновлений происходит только по вашему подтверждению.",
+    "6. Отказ от гарантий. Приложение предоставляется «как есть». Разработчик не гарантирует бесперебойную работу и не несёт ответственности за пропущенные платежи или убытки, возникшие из-за неполученного напоминания.",
+    "7. Допустимое использование. Запрещается использовать Приложение в противоправных целях. Загружая логотипы, вы подтверждаете, что вправе использовать эти изображения.",
+    "8. Изменения. Условия могут обновляться вместе с новыми версиями Приложения. Продолжая пользоваться Приложением, вы принимаете актуальную редакцию.",
+    "Связь с разработчиком: github.com/userwithroot/recuro-app (раздел Issues)."
+)
+
+private val PRIVACY_TEXT = listOf(
+    "Политика конфиденциальности Recuro. Редакция: декабрь 2026. Коротко: Recuro не собирает, не передаёт и не продаёт ваши личные данные.",
+    "1. Какие данные есть в Приложении. Названия подписок, суммы, валюты, даты и время напоминаний, выбранные логотипы и настройки (тема, время по умолчанию, сортировка).",
+    "2. Где они хранятся. Только в памяти вашего устройства, в закрытом хранилище Приложения. Разработчик не имеет к ним доступа: у Приложения нет аккаунтов и собственных серверов.",
+    "3. Что не собирается. Аналитика, рекламные идентификаторы, геолокация, контакты, данные платёжных карт и банковских счетов. Приложение их не запрашивает и не использует.",
+    "4. Интернет-запросы. Приложение обращается только к GitHub (api.github.com), чтобы узнать о новой версии, и к адресу изображения, который вы сами указали при добавлении логотипа. В этих запросах не передаются ваши подписки и личные данные. Как и любой сервер, GitHub или сайт с картинкой могут видеть технические данные соединения, например IP-адрес.",
+    "5. Разрешения. Уведомления: чтобы присылать напоминания. Точные будильники: чтобы напоминания приходили вовремя. Интернет: для проверки обновлений и загрузки логотипа по ссылке. Автозапуск после перезагрузки: чтобы восстановить напоминания. Доступ к фото и файлам не запрашивается: изображение выбирается через системное окно выбора.",
+    "6. Резервные копии. Файл копии создаётся по вашему запросу и сохраняется там, где вы укажете. Он содержит все ваши подписки и логотипы и не шифруется, поэтому храните его в надёжном месте и не передавайте посторонним.",
+    "7. Удаление данных. Все данные удаляются при удалении Приложения или очистке его данных в настройках Android. Отдельную подписку можно удалить в её карточке.",
+    "8. Дети. Приложение не собирает персональные данные, в том числе данные детей.",
+    "9. Изменения политики. При изменениях будет обновлена дата редакции. Актуальный текст всегда доступен в этом разделе.",
+    "Вопросы по конфиденциальности: github.com/userwithroot/recuro-app (раздел Issues)."
+)
+
 @Composable
-fun UserAgreementDialog(
+fun LegalDialog(
+    title: String,
+    paragraphs: List<String>,
     palette: RecuroPalette,
     showAcceptButton: Boolean,
     onAccept: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val scroll = rememberScrollState()
     AlertDialog(
         onDismissRequest = { if (!showAcceptButton) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false),
         containerColor = palette.surfaceHigh,
         tonalElevation = 0.dp,
         shape = RoundedCornerShape(24.dp),
-        title = {
-            Text(
-                "Пользовательское соглашение",
-                style = MaterialTheme.typography.titleLarge,
-                color = palette.inkPrimary
-            )
-        },
+        title = { Text(title, style = MaterialTheme.typography.titleLarge, color = palette.inkPrimary) },
         text = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth(0.9f)
-                    .heightIn(max = 360.dp)
-                    .verticalScroll(scroll)
-                    .autoHideVerticalScrollbar(scroll, palette.inkSecondary),
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    "Приложение Recuro полностью бесплатное, не имеет ограничений по функционалу, рекламы и платных подписок.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = palette.inkPrimary
-                )
-                Text(
-                    "1. Локальное хранение данных. Все записи о подписках, логотипы и настройки хранятся локально на вашем устройстве. Разработчик не имеет доступа к вашим данным.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.inkSecondary
-                )
-                Text(
-                    "2. Резервные копии. Экспорт и импорт выполняются в формат .recuro по вашей инициативе. Ответственность за сохранность файлов резервных копий несёт пользователь.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.inkSecondary
-                )
-                Text(
-                    "3. Напоминания. Доставка уведомлений зависит от настроек энергосбережения и разрешений системы Android.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.inkSecondary
-                )
-                Text(
-                    "4. Обновления. Приложение может проверять наличие новых релизов на GitHub и открывать ссылку для загрузки.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.inkSecondary
-                )
+                paragraphs.forEachIndexed { i, p ->
+                    if (i == 0) {
+                        Text(p, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = palette.inkPrimary)
+                    } else {
+                        Text(p, style = MaterialTheme.typography.bodySmall, color = palette.inkSecondary)
+                    }
+                }
             }
         },
         confirmButton = {
             if (showAcceptButton) {
                 Button(
                     onClick = onAccept,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = palette.inkPrimary,
-                        contentColor = palette.canvas
-                    )
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.inkPrimary, contentColor = palette.canvas)
                 ) { Text("Принять", fontWeight = FontWeight.SemiBold) }
             } else {
-                TextButton(onClick = onDismiss) {
-                    Text("Закрыть", color = palette.inkPrimary)
-                }
+                TextButton(onClick = onDismiss) { Text("Закрыть", color = palette.inkPrimary) }
             }
         }
+    )
+}
+
+@Composable
+fun UserAgreementDialog(palette: RecuroPalette, showAcceptButton: Boolean, onAccept: () -> Unit, onDismiss: () -> Unit) {
+    LegalDialog("Пользовательское соглашение", AGREEMENT_TEXT, palette, showAcceptButton, onAccept, onDismiss)
+}
+
+@Composable
+fun PrivacyPolicyDialog(palette: RecuroPalette, onDismiss: () -> Unit) {
+    LegalDialog("Политика конфиденциальности", PRIVACY_TEXT, palette, false, {}, onDismiss)
+}
+
+@Composable
+fun ThemeDialog(current: ThemeMode, palette: RecuroPalette, onSelect: (ThemeMode) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = palette.surfaceHigh,
+        tonalElevation = 0.dp,
+        shape = RoundedCornerShape(24.dp),
+        title = { Text("Тема приложения", style = MaterialTheme.typography.titleLarge, color = palette.inkPrimary) },
+        text = {
+            Column {
+                ThemeMode.entries.forEach { mode ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onSelect(mode) }
+                            .padding(vertical = 8.dp, horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = mode == current,
+                            onClick = { onSelect(mode) },
+                            colors = RadioButtonDefaults.colors(
+                                selectedColor = palette.inkPrimary,
+                                unselectedColor = palette.inkSecondary
+                            )
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(mode.label, style = MaterialTheme.typography.bodyMedium, color = palette.inkPrimary)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Закрыть", color = palette.inkSecondary) } }
     )
 }
 
@@ -135,14 +181,15 @@ fun TimeDialog(initMin: Int, palette: RecuroPalette, onOk: (Int) -> Unit, onDism
                 Text("Готово", color = palette.inkPrimary, fontWeight = FontWeight.Medium)
             }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Отмена", color = palette.inkSecondary)
-            }
-        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена", color = palette.inkSecondary) } },
         text = { TimePicker(st) }
     )
 }
+
+private fun buildMonthText(ctx: Context): String = try {
+    java.time.YearMonth.parse(ctx.getString(R.string.build_month))
+        .format(java.time.format.DateTimeFormatter.ofPattern("LLLL yyyy", java.util.Locale("ru")))
+} catch (e: Exception) { "" }
 
 @Composable
 fun OptionsScreen(
@@ -155,16 +202,17 @@ fun OptionsScreen(
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val scroll = rememberScrollState()
     var defMin by remember { mutableStateOf(Prefs.defaultMin(ctx)) }
     var showTime by remember { mutableStateOf(false) }
+    var showTheme by remember { mutableStateOf(false) }
     var showAgreement by remember { mutableStateOf(false) }
+    var showPrivacy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf<String?>(null) }
     var checking by remember { mutableStateOf(false) }
     val enabled = Notifier.enabled(ctx)
 
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) {
-        if (it != null) { onExport(it); msg = "Резервная копия (.recuro) сохранена" }
+        if (it != null) { onExport(it); msg = "Резервная копия сохранена" }
     }
     val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
         if (it != null) { onRestore(it); defMin = Prefs.defaultMin(ctx); msg = "Резервная копия восстановлена" }
@@ -172,12 +220,13 @@ fun OptionsScreen(
     val pkgInfo = remember { ctx.packageManager.getPackageInfo(ctx.packageName, 0) }
     val versionCode = remember { PackageInfoCompat.getLongVersionCode(pkgInfo) }
     val versionName = remember { pkgInfo.versionName ?: "1.$versionCode" }
+    val buildMonth = remember { buildMonthText(ctx) }
+    val versionLine = "Recuro версии $versionName" + if (buildMonth.isNotBlank()) " ($buildMonth)" else ""
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(scroll)
-            .autoHideVerticalScrollbar(scroll, palette.inkSecondary)
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
@@ -191,43 +240,13 @@ fun OptionsScreen(
         }
 
         OptionSection(title = "Оформление", palette = palette) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(Icons.Outlined.Palette, contentDescription = null, tint = palette.inkPrimary)
-                    Text("Тема приложения", style = MaterialTheme.typography.titleMedium, color = palette.inkPrimary)
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ThemeMode.entries.forEach { mode ->
-                        val selected = themeMode == mode
-                        FilterChip(
-                            selected = selected,
-                            onClick = { onThemeChange(mode) },
-                            label = { Text(mode.label, maxLines = 1) },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = palette.surfaceLow,
-                                labelColor = palette.inkSecondary,
-                                selectedContainerColor = palette.inkPrimary,
-                                selectedLabelColor = palette.canvas
-                            ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = selected,
-                                borderColor = palette.hairline
-                            )
-                        )
-                    }
-                }
-            }
+            OptionRow(
+                palette = palette,
+                icon = Icons.Outlined.Palette,
+                title = "Тема приложения",
+                subtitle = themeMode.label,
+                onClick = { showTheme = true }
+            )
         }
 
         OptionSection(title = "Уведомления", palette = palette) {
@@ -267,7 +286,7 @@ fun OptionsScreen(
             OptionRow(
                 palette = palette,
                 icon = Icons.Outlined.Storage,
-                title = "Экспортировать .recuro",
+                title = "Создать резервную копию",
                 subtitle = "Подписки, логотипы и настройки",
                 onClick = { export.launch("recuro-backup.recuro") }
             )
@@ -275,7 +294,7 @@ fun OptionsScreen(
             OptionRow(
                 palette = palette,
                 icon = Icons.Outlined.Storage,
-                title = "Восстановить из .recuro",
+                title = "Восстановить из копии",
                 subtitle = "Заменить текущие данные из файла",
                 onClick = { restore.launch(arrayOf("*/*")) }
             )
@@ -286,7 +305,7 @@ fun OptionsScreen(
                 palette = palette,
                 icon = Icons.Outlined.CloudDownload,
                 title = if (checking) "Проверяем..." else "Проверить обновления",
-                subtitle = "Текущая сборка · $versionCode",
+                subtitle = versionLine,
                 trailing = {
                     if (checking) {
                         CircularProgressIndicator(
@@ -323,6 +342,24 @@ fun OptionsScreen(
             )
         }
 
+        OptionSection(title = "О приложении", palette = palette) {
+            OptionRow(
+                palette = palette,
+                icon = Icons.Outlined.Description,
+                title = "Пользовательское соглашение",
+                subtitle = "Условия использования",
+                onClick = { showAgreement = true }
+            )
+            OptionDivider(palette)
+            OptionRow(
+                palette = palette,
+                icon = Icons.Outlined.Lock,
+                title = "Политика конфиденциальности",
+                subtitle = "Как мы обращаемся с данными",
+                onClick = { showPrivacy = true }
+            )
+        }
+
         AnimatedVisibility(visible = msg != null, enter = fadeIn(), exit = fadeOut()) {
             msg?.let { text ->
                 Surface(
@@ -339,36 +376,12 @@ fun OptionsScreen(
                 }
             }
         }
-
-        OutlinedButton(
-            onClick = { showAgreement = true },
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-            shape = RoundedCornerShape(14.dp),
-            border = BorderStroke(1.dp, palette.hairline),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.inkPrimary)
-        ) {
-            Icon(Icons.Outlined.Description, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Пользовательское соглашение")
-        }
-
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Text(
-                text = "Recuro версии $versionName (${Updater.RELEASE_DATE})",
-                style = MaterialTheme.typography.labelSmall,
-                color = palette.inkSecondary
-            )
-            Text(
-                text = "Приложение Recuro полностью бесплатное и не имеет ограничений и платных подписок.",
-                style = MaterialTheme.typography.bodySmall,
-                color = palette.inkSecondary
-            )
-        }
+        Spacer(Modifier.height(8.dp))
     }
 
+    if (showTheme) {
+        ThemeDialog(themeMode, palette, { onThemeChange(it); showTheme = false }) { showTheme = false }
+    }
     if (showTime) {
         TimeDialog(
             initMin = defMin,
@@ -377,14 +390,11 @@ fun OptionsScreen(
             onDismiss = { showTime = false }
         )
     }
-
     if (showAgreement) {
-        UserAgreementDialog(
-            palette = palette,
-            showAcceptButton = false,
-            onAccept = { showAgreement = false },
-            onDismiss = { showAgreement = false }
-        )
+        UserAgreementDialog(palette, false, { showAgreement = false }) { showAgreement = false }
+    }
+    if (showPrivacy) {
+        PrivacyPolicyDialog(palette) { showPrivacy = false }
     }
 }
 

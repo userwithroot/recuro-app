@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 
@@ -24,7 +25,11 @@ object Notifier {
             c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
         val n = NotificationCompat.Builder(c, "subs")
-            .setSmallIcon(R.drawable.logo_mark)
+            // белая иконка в строке статуса
+            .setSmallIcon(R.drawable.ic_stat_recuro)
+            .setColor(0xFF8F75E4.toInt())
+            // прежнее цветное лого в списке уведомлений
+            .setLargeIcon(BitmapFactory.decodeResource(c.resources, R.drawable.logo_mark))
             .setContentTitle(title)
             .setContentText(text)
             .setContentIntent(open)
@@ -40,9 +45,10 @@ class AlarmReceiver : BroadcastReceiver() {
         val sub = Sub(
             i.getIntExtra("id", 0), i.getStringExtra("name") ?: "Подписка",
             i.getDoubleExtra("amount", 0.0), i.getLongExtra("day", 0L), null,
-            i.getStringExtra("period") ?: "M", i.getIntExtra("min", 600)
+            i.getStringExtra("period") ?: "M", i.getIntExtra("min", 600),
+            i.getStringExtra("cur") ?: "RUB"
         )
-        Notifier.show(c, sub.id, sub.name, "Платёж по подписке: ${money(sub.amount)}")
+        Notifier.show(c, sub.id, sub.name, "Платёж по подписке: ${money(sub.amount, sub.currency)}")
         Reminder.schedule(c, sub) // следующее повторение
     }
 }
@@ -54,5 +60,6 @@ class BootReceiver : BroadcastReceiver() {
     }
 }
 
-fun money(a: Double): String =
-    (if (a % 1.0 == 0.0) a.toLong().toString() else String.format(java.util.Locale.US, "%.2f", a)) + " ₽"
+fun money(a: Double, cur: String = "RUB"): String =
+    (if (a % 1.0 == 0.0) a.toLong().toString() else String.format(java.util.Locale.US, "%.2f", a)) +
+        " " + curOf(cur).symbol
