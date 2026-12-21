@@ -439,7 +439,7 @@ fun ListScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Мои подписки · ${activeSubs.size}", style = MaterialTheme.typography.titleLarge, color = palette.inkPrimary)
+            Text("Мои подписки · ${active.size}", style = MaterialTheme.typography.titleLarge, color = palette.inkPrimary)
             Box {
                 TextButton(onClick = { sortMenu = true }) {
                     Icon(

@@ -182,12 +182,17 @@ object Store {
             }
         }
         val outStream = c.contentResolver.openOutputStream(uri, "rwt") ?: c.contentResolver.openOutputStream(uri)
-        outStream?.use { dst ->
-            tmp.inputStream().use { src -> src.copyTo(dst) }
-            dst.flush()
-        } ?: return false
-        tmp.delete()
-        true
+        if (outStream == null) {
+            tmp.delete()
+            false
+        } else {
+            outStream.use { dst ->
+                tmp.inputStream().use { src -> src.copyTo(dst) }
+                dst.flush()
+            }
+            tmp.delete()
+            true
+        }
     } catch (e: Exception) {
         false
     }
