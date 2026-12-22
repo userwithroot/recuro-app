@@ -195,24 +195,28 @@ fun App() {
 
         if (updateDialog) {
             update?.let { u ->
-                AlertDialog(
-                    onDismissRequest = { updateDialog = false },
-                    containerColor = palette.surfaceHigh,
-                    shape = RoundedCornerShape(24.dp),
-                    title = { Text("Доступно обновление", color = palette.inkPrimary) },
-                    text = { Text("Вышла версия Recuro (${u.version}). Скачать и установить?", color = palette.inkSecondary) },
+                RecuroDialog(
+                    title = "Доступно обновление",
+                    palette = palette,
+                    onDismiss = { updateDialog = false },
                     confirmButton = {
                         TextButton(onClick = {
                             UpdateDownloader.enqueue(ctx, u.version, u.url)
                             updateDialog = false
-                        }) { Text("Загрузить", color = palette.inkPrimary) }
+                        }) { Text("Загрузить", color = palette.inkPrimary, fontWeight = FontWeight.SemiBold) }
                     },
                     dismissButton = {
                         TextButton(onClick = { updateDialog = false }) {
                             Text("Позже", color = palette.inkSecondary)
                         }
                     }
-                )
+                ) {
+                    Text(
+                        "Вышла версия Recuro (${u.version}). Скачать и установить?",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.inkSecondary
+                    )
+                }
             }
         }
 
@@ -401,6 +405,43 @@ private fun NavPill(
 }
 
 @Composable
+private fun SlotMachineMoney(
+    target: Double,
+    currency: String,
+    style: androidx.compose.ui.text.TextStyle,
+    color: Color
+) {
+    val targetText = remember(target, currency) { money(target, currency) }
+    val progress = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(targetText) {
+        progress.snapTo(0f)
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 1000, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+        )
+    }
+    val displayText = if (progress.value >= 0.99f) {
+        targetText
+    } else {
+        val currentVal = target * progress.value
+        val formatted = money(currentVal, currency)
+        val p = progress.value
+        buildString {
+            formatted.forEachIndexed { idx, ch ->
+                if (ch.isDigit() && p < 0.92f) {
+                    val spin = ((p * 28f).toInt() + idx * 3 + ch.digitToInt()) % 10
+                    val settle = (idx.toFloat() / formatted.length.coerceAtLeast(1)) * 0.65f + 0.25f
+                    if (p >= settle) append(ch) else append(spin)
+                } else {
+                    append(ch)
+                }
+            }
+        }
+    }
+    Text(displayText, style = style, color = color)
+}
+
+@Composable
 fun ListScreen(
     subs: List<Sub>,
     palette: RecuroPalette,
@@ -446,8 +487,9 @@ fun ListScreen(
                     color = palette.inkSecondary
                 )
                 Spacer(Modifier.height(6.dp))
-                Text(
-                    money(perMonth, primary),
+                SlotMachineMoney(
+                    target = perMonth,
+                    currency = primary,
                     style = MaterialTheme.typography.headlineLarge,
                     color = palette.inkPrimary
                 )
@@ -803,7 +845,7 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
             shape = RoundedCornerShape(16.dp),
             colors = fieldColors
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) {
             OutlinedTextField(
                 value = amount,
                 onValueChange = { amount = it },
@@ -814,25 +856,45 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
                 shape = RoundedCornerShape(16.dp),
                 colors = fieldColors
             )
-            Box {
+            Box(modifier = Modifier.padding(top = 8.dp)) {
                 OutlinedButton(
                     onClick = { showCur = true },
                     modifier = Modifier.height(56.dp),
                     shape = RoundedCornerShape(16.dp),
                     border = BorderStroke(1.dp, glassBorderBrush(palette)),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.inkPrimary)
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = palette.surfaceContainer,
+                        contentColor = palette.inkPrimary
+                    )
                 ) {
                     Text("${curOf(currency).symbol} $currency")
-                    Icon(Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.size(18.dp))
+                    val arrowRot by animateFloatAsState(
+                        targetValue = if (showCur) 180f else 0f,
+                        animationSpec = tween(180),
+                        label = "cur_arrow"
+                    )
+                    Icon(
+                        Icons.Outlined.ExpandMore,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = arrowRot }
+                    )
                 }
                 DropdownMenu(
                     expanded = showCur,
                     onDismissRequest = { showCur = false },
-                    modifier = Modifier.background(palette.surfaceHigh)
+                    shape = RoundedCornerShape(18.dp),
+                    containerColor = palette.surfaceHigh,
+                    border = BorderStroke(1.dp, glassBorderBrush(palette))
                 ) {
                     CURRENCIES.forEach { c ->
                         DropdownMenuItem(
-                            text = { Text("${c.symbol}  ${c.code} · ${c.name}", color = palette.inkPrimary) },
+                            text = {
+                                Text(
+                                    "${c.symbol}  ${c.code} · ${c.name}",
+                                    color = if (c.code == currency) palette.inkPrimary else palette.inkSecondary,
+                                    fontWeight = if (c.code == currency) FontWeight.SemiBold else FontWeight.Normal
+                                )
+                            },
                             onClick = { currency = c.code; showCur = false }
                         )
                     }
@@ -968,30 +1030,20 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
     }
 
     if (showLogoMenu) {
-        AlertDialog(
-            onDismissRequest = { showLogoMenu = false },
-            containerColor = palette.surfaceHigh,
-            tonalElevation = 0.dp,
-            shape = RoundedCornerShape(24.dp),
-            title = { Text("Логотип подписки", style = MaterialTheme.typography.titleLarge, color = palette.inkPrimary) },
-            text = {
-                Column {
-                    LogoChoice(palette, Icons.Outlined.PhotoLibrary, "Выбрать из галереи") {
-                        showLogoMenu = false
-                        pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    }
-                    LogoChoice(palette, Icons.Outlined.Link, "Вставить по ссылке") {
-                        showLogoMenu = false; linkError = null; showLink = true
-                    }
-                    if (logo != null) {
-                        LogoChoice(palette, Icons.Outlined.Close, "Убрать логотип") {
-                            logo = null; showLogoMenu = false
-                        }
-                    }
+        RecuroDialog(title = "Логотип подписки", palette = palette, onDismiss = { showLogoMenu = false }) {
+            LogoChoice(palette, Icons.Outlined.PhotoLibrary, "Выбрать из галереи") {
+                showLogoMenu = false
+                pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }
+            LogoChoice(palette, Icons.Outlined.Link, "Вставить по ссылке") {
+                showLogoMenu = false; linkError = null; showLink = true
+            }
+            if (logo != null) {
+                LogoChoice(palette, Icons.Outlined.Close, "Убрать логотип") {
+                    logo = null; showLogoMenu = false
                 }
-            },
-            confirmButton = { TextButton(onClick = { showLogoMenu = false }) { Text("Закрыть", color = palette.inkSecondary) } }
-        )
+            }
+        }
     }
     if (showLink) {
         AlertDialog(

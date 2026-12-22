@@ -130,40 +130,76 @@ fun PrivacyPolicyDialog(palette: RecuroPalette, onDismiss: () -> Unit) {
 }
 
 @Composable
-fun ThemeDialog(current: ThemeMode, palette: RecuroPalette, onSelect: (ThemeMode) -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
+fun RecuroDialog(
+    title: String,
+    palette: RecuroPalette,
+    onDismiss: () -> Unit,
+    confirmButton: @Composable () -> Unit = {
+        TextButton(onClick = onDismiss) { Text("Закрыть", color = palette.inkSecondary) }
+    },
+    dismissButton: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
-        containerColor = palette.surfaceHigh,
-        tonalElevation = 0.dp,
-        shape = RoundedCornerShape(24.dp),
-        title = { Text("Тема приложения", style = MaterialTheme.typography.titleLarge, color = palette.inkPrimary) },
-        text = {
-            Column {
-                ThemeMode.entries.forEach { mode ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable { onSelect(mode) }
-                            .padding(vertical = 8.dp, horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(
-                            selected = mode == current,
-                            onClick = { onSelect(mode) },
-                            colors = RadioButtonDefaults.colors(
-                                selectedColor = palette.inkPrimary,
-                                unselectedColor = palette.inkSecondary
-                            )
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(mode.label, style = MaterialTheme.typography.bodyMedium, color = palette.inkPrimary)
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.84f)
+                .widthIn(max = 340.dp),
+            shape = RoundedCornerShape(24.dp),
+            color = palette.surfaceHigh,
+            border = BorderStroke(1.dp, glassBorderBrush(palette)),
+            tonalElevation = 0.dp
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = palette.inkPrimary)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp), content = content)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (dismissButton != null) {
+                        dismissButton()
+                        Spacer(Modifier.width(6.dp))
                     }
+                    confirmButton()
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Закрыть", color = palette.inkSecondary) } }
-    )
+        }
+    }
+}
+
+@Composable
+fun ThemeDialog(current: ThemeMode, palette: RecuroPalette, onSelect: (ThemeMode) -> Unit, onDismiss: () -> Unit) {
+    RecuroDialog(title = "Тема приложения", palette = palette, onDismiss = onDismiss) {
+        ThemeMode.entries.forEach { mode ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { onSelect(mode) }
+                    .padding(vertical = 4.dp, horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                RadioButton(
+                    selected = mode == current,
+                    onClick = { onSelect(mode) },
+                    colors = RadioButtonDefaults.colors(
+                        selectedColor = palette.inkPrimary,
+                        unselectedColor = palette.inkSecondary
+                    )
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(mode.label, style = MaterialTheme.typography.bodyMedium, color = palette.inkPrimary)
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -191,29 +227,6 @@ private fun buildMonthText(ctx: Context): String = try {
         .format(java.time.format.DateTimeFormatter.ofPattern("LLLL yyyy", java.util.Locale("ru")))
 } catch (e: Exception) { "" }
 
-private fun switchAppIconAndRestart(ctx: Context, target: AppIcon) {
-    Prefs.setAppIcon(ctx, target)
-    val pm = ctx.packageManager
-    val pkg = ctx.packageName
-    AppIcon.entries.forEach { icon ->
-        val state = if (icon == target) {
-            android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-        } else {
-            android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-        }
-        pm.setComponentEnabledSetting(
-            android.content.ComponentName(pkg, pkg + icon.aliasName),
-            state,
-            android.content.pm.PackageManager.DONT_KILL_APP
-        )
-    }
-    val restart = pm.getLaunchIntentForPackage(pkg)?.apply {
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-    }
-    if (restart != null) ctx.startActivity(restart)
-    Runtime.getRuntime().exit(0)
-}
-
 @Composable
 fun OptionsScreen(
     palette: RecuroPalette,
@@ -225,8 +238,6 @@ fun OptionsScreen(
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var appIcon by remember { mutableStateOf(Prefs.appIcon(ctx)) }
-    var showIconDialog by remember { mutableStateOf(false) }
     var alertSound by remember { mutableStateOf(Prefs.alertSound(ctx)) }
     var showSound by remember { mutableStateOf(false) }
     var showTheme by remember { mutableStateOf(false) }
@@ -271,13 +282,6 @@ fun OptionsScreen(
                 title = "Тема приложения",
                 subtitle = themeMode.label,
                 onClick = { showTheme = true }
-            )
-            OptionRow(
-                palette = palette,
-                icon = Icons.Outlined.Palette,
-                title = "Иконка приложения",
-                subtitle = appIcon.label,
-                onClick = { showIconDialog = true }
             )
         }
 
@@ -393,102 +397,39 @@ fun OptionsScreen(
         ThemeDialog(themeMode, palette, { onThemeChange(it); showTheme = false }) { showTheme = false }
     }
     if (showSound) {
-        AlertDialog(
-            onDismissRequest = { showSound = false },
-            containerColor = palette.surfaceHigh,
-            tonalElevation = 0.dp,
-            shape = RoundedCornerShape(24.dp),
-            title = { Text("Звук уведомления", style = MaterialTheme.typography.titleLarge, color = palette.inkPrimary) },
-            text = {
-                Column {
-                    AlertSound.entries.forEach { s ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable {
-                                    Prefs.setAlertSound(ctx, s)
-                                    alertSound = s
-                                    Notifier.ensureChannel(ctx)
-                                    showSound = false
-                                }
-                                .padding(vertical = 8.dp, horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = s == alertSound,
-                                onClick = {
-                                    Prefs.setAlertSound(ctx, s)
-                                    alertSound = s
-                                    Notifier.ensureChannel(ctx)
-                                    showSound = false
-                                },
-                                colors = RadioButtonDefaults.colors(
-                                    selectedColor = palette.inkPrimary,
-                                    unselectedColor = palette.inkSecondary
-                                )
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(s.label, style = MaterialTheme.typography.bodyMedium, color = palette.inkPrimary)
+        RecuroDialog(title = "Звук уведомления", palette = palette, onDismiss = { showSound = false }) {
+            AlertSound.entries.forEach { s ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable {
+                            Prefs.setAlertSound(ctx, s)
+                            alertSound = s
+                            Notifier.ensureChannel(ctx)
+                            showSound = false
                         }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showSound = false }) { Text("Закрыть", color = palette.inkSecondary) } }
-        )
-    }
-    if (showIconDialog) {
-        AlertDialog(
-            onDismissRequest = { showIconDialog = false },
-            containerColor = palette.surfaceHigh,
-            tonalElevation = 0.dp,
-            shape = RoundedCornerShape(24.dp),
-            title = { Text("Иконка приложения", style = MaterialTheme.typography.titleLarge, color = palette.inkPrimary) },
-            text = {
-                Column {
-                    AppIcon.entries.forEach { icon ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable {
-                                    showIconDialog = false
-                                    if (icon != appIcon) {
-                                        appIcon = icon
-                                        switchAppIconAndRestart(ctx, icon)
-                                    }
-                                }
-                                .padding(vertical = 8.dp, horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = icon == appIcon,
-                                onClick = {
-                                    showIconDialog = false
-                                    if (icon != appIcon) {
-                                        appIcon = icon
-                                        switchAppIconAndRestart(ctx, icon)
-                                    }
-                                },
-                                colors = RadioButtonDefaults.colors(
-                                    selectedColor = palette.inkPrimary,
-                                    unselectedColor = palette.inkSecondary
-                                )
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(icon.label, style = MaterialTheme.typography.bodyMedium, color = palette.inkPrimary)
-                        }
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "Для применения иконки приложение перезапустится.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.inkSecondary
+                        .padding(vertical = 4.dp, horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(
+                        selected = s == alertSound,
+                        onClick = {
+                            Prefs.setAlertSound(ctx, s)
+                            alertSound = s
+                            Notifier.ensureChannel(ctx)
+                            showSound = false
+                        },
+                        colors = RadioButtonDefaults.colors(
+                            selectedColor = palette.inkPrimary,
+                            unselectedColor = palette.inkSecondary
+                        )
                     )
+                    Spacer(Modifier.width(4.dp))
+                    Text(s.label, style = MaterialTheme.typography.bodyMedium, color = palette.inkPrimary)
                 }
-            },
-            confirmButton = { TextButton(onClick = { showIconDialog = false }) { Text("Закрыть", color = palette.inkSecondary) } }
-        )
+            }
+        }
     }
     if (showAgreement) {
         UserAgreementDialog(palette, false, { showAgreement = false }) { showAgreement = false }

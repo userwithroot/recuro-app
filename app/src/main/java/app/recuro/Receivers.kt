@@ -171,6 +171,15 @@ class BootReceiver : BroadcastReceiver() {
     }
 }
 
-fun money(a: Double, cur: String = "RUB"): String =
-    (if (a % 1.0 == 0.0) a.toLong().toString() else String.format(java.util.Locale.US, "%.2f", a)) +
-        " " + curOf(cur).symbol
+fun money(a: Double, cur: String = "RUB"): String {
+    val symbols = java.text.DecimalFormatSymbols(java.util.Locale.US).apply {
+        groupingSeparator = ' '
+        decimalSeparator = '.'
+    }
+    val fmt = if (a % 1.0 == 0.0) {
+        java.text.DecimalFormat("#,##0", symbols)
+    } else {
+        java.text.DecimalFormat("#,##0.00", symbols)
+    }
+    return fmt.format(a) + " " + curOf(cur).symbol
+}
