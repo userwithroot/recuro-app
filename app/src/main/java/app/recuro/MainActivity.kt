@@ -882,9 +882,9 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
                 DropdownMenu(
                     expanded = showCur,
                     onDismissRequest = { showCur = false },
-                    shape = RoundedCornerShape(18.dp),
-                    containerColor = palette.surfaceHigh,
-                    border = BorderStroke(1.dp, glassBorderBrush(palette))
+                    modifier = Modifier
+                        .background(palette.surfaceHigh, RoundedCornerShape(18.dp))
+                        .border(1.dp, glassBorderBrush(palette), RoundedCornerShape(18.dp))
                 ) {
                     CURRENCIES.forEach { c ->
                         DropdownMenuItem(
