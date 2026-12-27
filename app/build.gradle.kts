@@ -13,7 +13,7 @@ android {
 
     defaultConfig {
         applicationId = "app.recuro"
-        minSdk = 26
+        minSdk = 28
         targetSdk = 34
         versionCode = vc
         versionName = "1.$vc"
@@ -21,20 +21,10 @@ android {
         resValue("string", "build_month", LocalDate.now().toString().substring(0, 7))
     }
 
-    // Фиксированный ключ: все сборки подписаны одинаково, поэтому обновляются поверх друг друга.
-    signingConfigs {
-        create("release") {
-            storeFile = file("recuro.jks")
-            storePassword = "recuro123"
-            keyAlias = "recuro"
-            keyPassword = "recuro123"
-        }
-    }
-
+    // Release APK подписывается отдельно защищённым ключом в CI.
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
         }
     }
     compileOptions {
