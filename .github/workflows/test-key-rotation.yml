@@ -24,6 +24,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release download v30 --repo userwithroot/recuro-app --pattern recuro-app.apk --output previous.apk
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
       - name: Install Android emulator image
         shell: bash
         env:
@@ -32,8 +36,14 @@ jobs:
           set -euo pipefail
           test -e /dev/kvm
           sudo chmod a+rw /dev/kvm
-          sdkmanager --install "emulator" "platform-tools" "system-images;android-${API};google_apis;x86_64"
-          echo no | avdmanager create avd --force --name recuro-test --package "system-images;android-${API};google_apis;x86_64"
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          manager=$(find "$sdk/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -1)
+          test -x "$manager"
+          export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "$sdk/platform-tools" >> "$GITHUB_PATH"
+          "$manager" --sdk_root="$sdk" --install "emulator" "platform-tools" "system-images;android-${API};google_apis;x86_64"
+          echo no | "$(dirname "$manager")/avdmanager" create avd --force --name recuro-test --package "system-images;android-${API};google_apis;x86_64"
       - name: Validate in-place update from v30 to v31
         shell: bash
         run: |
@@ -48,13 +58,13 @@ jobs:
           grep -q 'versionCode=30' <<< "$old_dump"
           first=$(sed -n 's/.*firstInstallTime=\(.*\)/\1/p' <<< "$old_dump" | head -1 | tr -d '\r')
           test -n "$first"
-          uid=$(sed -n 's/.*userId=\([0-9]*\).*/\1/p' <<< "$old_dump" | head -1 | tr -d '\r')
+          uid=$(sed -n 's/.*\(userId\|appId\)=\([0-9]*\).*/\2/p' <<< "$old_dump" | head -1 | tr -d '\r')
           test -n "$uid"
           adb install -r candidate/recuro-app.apk
           new_dump=$(adb shell dumpsys package app.recuro)
           grep -q 'versionCode=31' <<< "$new_dump"
           first_after=$(sed -n 's/.*firstInstallTime=\(.*\)/\1/p' <<< "$new_dump" | head -1 | tr -d '\r')
-          uid_after=$(sed -n 's/.*userId=\([0-9]*\).*/\1/p' <<< "$new_dump" | head -1 | tr -d '\r')
+          uid_after=$(sed -n 's/.*\(userId\|appId\)=\([0-9]*\).*/\2/p' <<< "$new_dump" | head -1 | tr -d '\r')
           test "$first" = "$first_after"
           test "$uid" = "$uid_after"
           echo "PASS: v30 -> v31 installed in place; firstInstallTime and UID unchanged"
