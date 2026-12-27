@@ -14,10 +14,14 @@ jobs:
       matrix:
         api: [28, 35]
     steps:
+      - name: Wait for verified candidate build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 52187799186 --repo userwithroot/recuro-app --interval 10 --exit-status
       - uses: actions/download-artifact@v4
         with:
           name: recuro-apk
-          run-id: 52186186093
+          run-id: 52187799186
           github-token: ${{ github.token }}
           path: candidate
       - name: Download last old-key release
@@ -51,7 +55,7 @@ jobs:
           echo no | "$(dirname "$manager")/avdmanager" create avd --force --name recuro-test --package "system-images;android-${API};google_apis;x86_64" --path "$ANDROID_AVD_HOME/recuro-test.avd"
           "$sdk/emulator/emulator" -list-avds | grep -Fx recuro-test
           test -f "$ANDROID_AVD_HOME/recuro-test.ini"
-      - name: Validate in-place update from v30 to v31
+      - name: Validate in-place update from v30 to v35
         shell: bash
         run: |
           set -euo pipefail
@@ -75,9 +79,9 @@ jobs:
           test -n "$uid"
           adb install -r candidate/recuro-app.apk
           new_dump=$(adb shell dumpsys package app.recuro)
-          grep -q 'versionCode=31' <<< "$new_dump"
+          grep -q 'versionCode=35' <<< "$new_dump"
           first_after=$(sed -n 's/.*firstInstallTime=\(.*\)/\1/p' <<< "$new_dump" | head -1 | tr -d '\r')
           uid_after=$(sed -n 's/.*\(userId\|appId\)=\([0-9]*\).*/\2/p' <<< "$new_dump" | head -1 | tr -d '\r')
           test "$first" = "$first_after"
           test "$uid" = "$uid_after"
-          echo "PASS: v30 -> v31 installed in place; firstInstallTime and UID unchanged"
+          echo "PASS: v30 -> v35 installed in place; firstInstallTime and UID unchanged"
