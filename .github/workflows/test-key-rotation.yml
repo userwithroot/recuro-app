@@ -1,0 +1,60 @@
+name: Validate Android key rotation
+on:
+  push:
+    branches: [security/verify-key-rotation]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  install-update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [28, 35]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: recuro-apk
+          run-id: 52186186093
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Download last old-key release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download v30 --repo userwithroot/recuro-app --pattern recuro-app.apk --output previous.apk
+      - name: Install Android emulator image
+        shell: bash
+        env:
+          API: ${{ matrix.api }}
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          sdkmanager --install "emulator" "platform-tools" "system-images;android-${API};google_apis;x86_64"
+          echo no | avdmanager create avd --force --name recuro-test --package "system-images;android-${API};google_apis;x86_64"
+      - name: Validate in-place update from v30 to v31
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/emulator/emulator" -avd recuro-test -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect -accel on > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          trap 'adb emu kill || true; tail -50 "$RUNNER_TEMP/emulator.log" || true' EXIT
+          timeout 300 adb wait-for-device
+          timeout 420 bash -c 'until adb shell getprop sys.boot_completed | tr -d "\r" | grep -qx 1; do sleep 5; done'
+          adb shell input keyevent 82 || true
+          adb install previous.apk
+          old_dump=$(adb shell dumpsys package app.recuro)
+          grep -q 'versionCode=30' <<< "$old_dump"
+          first=$(sed -n 's/.*firstInstallTime=\(.*\)/\1/p' <<< "$old_dump" | head -1 | tr -d '\r')
+          test -n "$first"
+          uid=$(sed -n 's/.*userId=\([0-9]*\).*/\1/p' <<< "$old_dump" | head -1 | tr -d '\r')
+          test -n "$uid"
+          adb install -r candidate/recuro-app.apk
+          new_dump=$(adb shell dumpsys package app.recuro)
+          grep -q 'versionCode=31' <<< "$new_dump"
+          first_after=$(sed -n 's/.*firstInstallTime=\(.*\)/\1/p' <<< "$new_dump" | head -1 | tr -d '\r')
+          uid_after=$(sed -n 's/.*userId=\([0-9]*\).*/\1/p' <<< "$new_dump" | head -1 | tr -d '\r')
+          test "$first" = "$first_after"
+          test "$uid" = "$uid_after"
+          echo "PASS: v30 -> v31 installed in place; firstInstallTime and UID unchanged"
