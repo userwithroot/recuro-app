@@ -21,6 +21,9 @@ android {
         resValue("string", "build_month", LocalDate.now().toString().substring(0, 7))
     }
 
+    // Сохраняем компактный APK на Android 9+ (DEX сжимается в архиве).
+    packaging { dex { useLegacyPackaging = true } }
+
     // Release APK подписывается отдельно защищённым ключом в CI.
     buildTypes {
         release {
