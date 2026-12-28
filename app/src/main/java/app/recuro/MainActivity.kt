@@ -95,6 +95,11 @@ class MainActivity : ComponentActivity() {
         }
         setContent { App() }
     }
+
+    override fun onResume() {
+        super.onResume()
+        Reminder.reconcile(this)
+    }
 }
 
 private fun dateText(d: LocalDate) =
@@ -153,12 +158,11 @@ fun App() {
     var updateDialog by remember { mutableStateOf(false) }
     var sortMode by remember { mutableStateOf(Prefs.sortMode(ctx)) }
 
-    val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { Reminder.reconcile(ctx) }
     LaunchedEffect(Unit) {
         Notifier.ensureChannel(ctx)
         if (Build.VERSION.SDK_INT >= 33) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
-        subs.forEach { Reminder.schedule(ctx, it) }
-        val found = withContext(Dispatchers.IO) { Updater.check(ctx) }
+        val found = withContext(Dispatchers.IO) { runCatching { Updater.check(ctx) }.getOrNull() }
         update = found
         if (found != null) {
             updateDialog = true
@@ -168,13 +172,17 @@ fun App() {
 
     fun upsert(s: Sub) {
         val i = subs.indexOfFirst { it.id == s.id }
-        if (i >= 0) { Reminder.cancel(ctx, subs[i]); subs[i] = s } else subs.add(s)
-        Reminder.schedule(ctx, s)
+        val previous = subs.getOrNull(i)
+        if (i >= 0) subs[i] = s else subs.add(s)
         Store.save(ctx, subs.toList())
+        if (previous != null && (!s.active || previous.remindDay != s.remindDay || previous.remindMin != s.remindMin || previous.period != s.period)) Reminder.forget(ctx, previous)
+        Reminder.reconcile(ctx)
     }
     fun remove(s: Sub) {
-        Reminder.cancel(ctx, s); subs.removeAll { it.id == s.id }
+        subs.removeAll { it.id == s.id }
         Store.save(ctx, subs.toList())
+        Reminder.forget(ctx, s)
+        Reminder.reconcile(ctx)
     }
     fun go(t: Int) { tab = t; editing = null; formKey++ }
 
@@ -201,8 +209,10 @@ fun App() {
                     onDismiss = { updateDialog = false },
                     confirmButton = {
                         TextButton(onClick = {
-                            UpdateDownloader.enqueue(ctx, u.version, u.url)
-                            updateDialog = false
+                            if (runCatching { UpdateDownloader.enqueue(ctx, u.version, u.url) }.isSuccess) {
+                                updateDialog = false
+                                android.widget.Toast.makeText(ctx, "Загрузка началась", android.widget.Toast.LENGTH_SHORT).show()
+                            } else android.widget.Toast.makeText(ctx, "Не удалось начать загрузку", android.widget.Toast.LENGTH_LONG).show()
                         }) { Text("Загрузить", color = palette.inkPrimary, fontWeight = FontWeight.SemiBold) }
                     },
                     dismissButton = {
@@ -340,11 +350,14 @@ fun App() {
                         },
                         onExport = { Store.export(ctx, it) },
                         onRestore = {
-                            subs.forEach { s -> Reminder.cancel(ctx, s) }
-                            Store.restore(ctx, it)
-                            themeMode = Prefs.themeMode(ctx)
-                            subs.clear(); subs.addAll(Store.load(ctx))
-                            subs.forEach { s -> Reminder.schedule(ctx, s) }
+                            if (Store.restore(ctx, it)) {
+                                subs.forEach { s -> Reminder.forget(ctx, s) }
+                                themeMode = Prefs.themeMode(ctx)
+                                sortMode = Prefs.sortMode(ctx)
+                                subs.clear(); subs.addAll(Store.load(ctx))
+                                Reminder.reconcile(ctx)
+                                true
+                            } else false
                         },
                         onUpdateCheck = {
                             val found = withContext(Dispatchers.IO) { Updater.check(ctx) }
@@ -1008,7 +1021,7 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
                     )
                 )
             },
-            enabled = name.isNotBlank() && (amount.replace(',', '.').toDoubleOrNull() ?: 0.0) > 0.0,
+            enabled = name.isNotBlank() && amount.replace(',', '.').toDoubleOrNull()?.let { it.isFinite() && it > 0.0 } == true,
             modifier = Modifier.fillMaxWidth().height(52.dp),
             shape = RoundedCornerShape(16.dp),
             colors = ButtonDefaults.buttonColors(

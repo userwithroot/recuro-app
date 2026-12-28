@@ -4,6 +4,12 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import android.app.ActivityManager
+import android.os.Build
+import android.os.PowerManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -232,8 +238,8 @@ fun OptionsScreen(
     palette: RecuroPalette,
     themeMode: ThemeMode,
     onThemeChange: (ThemeMode) -> Unit,
-    onExport: (Uri) -> Unit,
-    onRestore: (Uri) -> Unit,
+    onExport: (Uri) -> Boolean,
+    onRestore: (Uri) -> Boolean,
     onUpdateCheck: suspend () -> Update?
 ) {
     val ctx = LocalContext.current
@@ -245,13 +251,35 @@ fun OptionsScreen(
     var showPrivacy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf<String?>(null) }
     var checking by remember { mutableStateOf(false) }
-    val enabled = Notifier.enabled(ctx)
+    var enabled by remember { mutableStateOf(Notifier.enabled(ctx)) }
+    var exact by remember { mutableStateOf(Reminder.exactAllowed(ctx)) }
+    var completedUpdate by remember { mutableStateOf(runCatching { UpdateDownloader.completedId(ctx) }.getOrNull()) }
+    var restricted by remember { mutableStateOf(ctx.getSystemService(ActivityManager::class.java).isBackgroundRestricted) }
+    var unrestricted by remember { mutableStateOf(ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)) }
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                enabled = Notifier.enabled(ctx)
+                exact = Reminder.exactAllowed(ctx)
+                completedUpdate = runCatching { UpdateDownloader.completedId(ctx) }.getOrNull()
+                restricted = ctx.getSystemService(ActivityManager::class.java).isBackgroundRestricted
+                unrestricted = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
 
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) {
-        if (it != null) { onExport(it); android.widget.Toast.makeText(ctx, "Резервная копия сохранена", android.widget.Toast.LENGTH_SHORT).show() }
+        if (it != null) android.widget.Toast.makeText(ctx, if (onExport(it)) "Резервная копия сохранена" else "Не удалось сохранить копию", android.widget.Toast.LENGTH_SHORT).show()
     }
     val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
-        if (it != null) { onRestore(it); android.widget.Toast.makeText(ctx, "Резервная копия восстановлена", android.widget.Toast.LENGTH_SHORT).show() }
+        if (it != null) {
+            val ok = onRestore(it)
+            if (ok) alertSound = Prefs.alertSound(ctx)
+            android.widget.Toast.makeText(ctx, if (ok) "Резервная копия восстановлена" else "Не удалось восстановить: проверьте файл", android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
     val pkgInfo = remember { ctx.packageManager.getPackageInfo(ctx.packageName, 0) }
     val versionCode = remember { PackageInfoCompat.getLongVersionCode(pkgInfo) }
@@ -299,6 +327,34 @@ fun OptionsScreen(
                     )
                 }
             )
+            if (Build.VERSION.SDK_INT >= 31) {
+                OptionRow(
+                    palette = palette,
+                    icon = Icons.Outlined.Schedule,
+                    title = "Точные напоминания",
+                    subtitle = if (exact) "Разрешены" else "ОС может задерживать уведомления",
+                    valueColor = if (exact) palette.positive else palette.danger,
+                    onClick = {
+                        val intent = if (!exact && Build.VERSION.SDK_INT <= 32)
+                            Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${ctx.packageName}"))
+                            else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}"))
+                        runCatching { ctx.startActivity(intent) }
+                    }
+                )
+            }
+            OptionRow(
+                palette = palette,
+                icon = Icons.Outlined.Schedule,
+                title = "Фоновая работа",
+                subtitle = when {
+                    restricted -> "Ограничена: напоминания могут задерживаться"
+                    unrestricted -> "Без ограничений батареи"
+                    else -> "Оптимизация батареи включена"
+                },
+                valueColor = if (restricted) palette.danger else palette.inkSecondary,
+                onClick = { ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}"))) }
+            )
+            Text("На Samsung для стабильной доставки исключите Recuro из списка спящих приложений, если уведомления запаздывают. Android не гарантирует доставку при принудительном ограничении фоновой работы.", style = MaterialTheme.typography.bodySmall, color = palette.inkSecondary)
             OptionRow(
                 palette = palette,
                 icon = Icons.Outlined.Notifications,
@@ -333,6 +389,11 @@ fun OptionsScreen(
         }
 
         OptionSection(title = "Обновления", palette = palette) {
+            completedUpdate?.let { id ->
+                OptionRow(palette = palette, icon = Icons.Outlined.CloudDownload,
+                    title = "Установить скачанное обновление", subtitle = "Открыть системный установщик",
+                    onClick = { runCatching { UpdateDownloader.promptInstall(ctx, id) } })
+            }
             OptionRow(
                 palette = palette,
                 icon = Icons.Outlined.CloudDownload,
@@ -354,10 +415,12 @@ fun OptionsScreen(
                         scope.launch {
                             checking = true
                             msg = null
-                            val found = onUpdateCheck()
-                            checking = false
-                            if (found == null) android.widget.Toast.makeText(ctx, "Обновлений нет", android.widget.Toast.LENGTH_SHORT).show()
-                            else "Доступна новая версия ${found.version} — откройте окно обновления."
+                            try {
+                                val found = onUpdateCheck()
+                                if (found == null) android.widget.Toast.makeText(ctx, "Обновлений нет", android.widget.Toast.LENGTH_SHORT).show()
+                            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                            catch (_: Exception) { android.widget.Toast.makeText(ctx, "Не удалось проверить обновления. Проверьте интернет.", android.widget.Toast.LENGTH_LONG).show() }
+                            finally { checking = false }
                         }
                     }
                 }
