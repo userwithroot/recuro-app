@@ -5,6 +5,7 @@ on:
       - 'app/**'
       - '*.kts'
       - '.github/workflows/**'
+      - 'scripts/**'
   workflow_dispatch:
     inputs:
       publish:
@@ -14,6 +15,11 @@ on:
 
 permissions:
   contents: read
+
+# Не допускаем параллельной публикации нескольких версий одной ветки.
+concurrency:
+  group: recuro-build-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -65,6 +71,9 @@ jobs:
           grep -Fx 'Signer #1 certificate SHA-256 digest: 9275d5eff3a3b853dd0f0d6dc909e72b2831910168ebc99b6f0e07361f3b20a5' <<< "$verification"
           "$tools/apksigner" lineage --in recuro-app.apk --print-certs --verbose
           "$tools/zipalign" -c 4 recuro-app.apk
+      - name: Verify compressed DEX and report APK size
+        run: |
+          python3 scripts/check-apk.py recuro-app.apk
       - name: Save verified APK
         uses: actions/upload-artifact@v4
         with:
@@ -72,8 +81,81 @@ jobs:
           path: recuro-app.apk
           if-no-files-found: error
 
-  publish:
+  validate-update:
     needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [28, 35]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: recuro-apk
+          path: candidate
+      - name: Download previous releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          [[ "$latest" =~ ^v[0-9]+$ ]]
+          test "${latest#v}" -lt "$GITHUB_RUN_NUMBER"
+          gh release download "$latest" --repo "$GITHUB_REPOSITORY" --pattern recuro-app.apk --output latest.apk
+          echo "PREVIOUS_VERSION=${latest#v}" >> "$GITHUB_ENV"
+          # Также проверяем прямое обновление со старого, уже заменённого ключа.
+          gh release download v30 --repo "$GITHUB_REPOSITORY" --pattern recuro-app.apk --output old-key.apk
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Install Android emulator image
+        shell: bash
+        env:
+          API: ${{ matrix.api }}
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          manager=$(find "$sdk/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -1)
+          test -x "$manager"
+          export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "$sdk/platform-tools" >> "$GITHUB_PATH"
+          "$manager" --sdk_root="$sdk" --install "emulator" "platform-tools" "system-images;android-${API};google_apis;x86_64"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/recuro-android-home"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/recuro-avds"
+          mkdir -p "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME"
+          echo "ANDROID_USER_HOME=$ANDROID_USER_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          echo no | "$(dirname "$manager")/avdmanager" create avd --force --name recuro-test --package "system-images;android-${API};google_apis;x86_64" --path "$ANDROID_AVD_HOME/recuro-test.avd"
+          "$sdk/emulator/emulator" -list-avds | grep -Fx recuro-test
+      - name: Test in-place updates and app launch
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/emulator/emulator" -avd recuro-test -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect -accel on > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          emulator_pid=$!
+          trap 'adb emu kill || true; tail -50 "$RUNNER_TEMP/emulator.log" || true' EXIT
+          for i in $(seq 1 36); do
+            kill -0 "$emulator_pid" || { cat "$RUNNER_TEMP/emulator.log"; exit 1; }
+            if adb devices | grep -Eq '^emulator-[0-9]+[[:space:]]+device$'; then break; fi
+            sleep 5
+          done
+          timeout 10 adb wait-for-device
+          timeout 420 bash -c 'until adb shell getprop sys.boot_completed | tr -d "\r" | grep -qx 1; do sleep 5; done'
+          adb shell input keyevent 82 || true
+          bash scripts/verify-update.sh latest.apk "$PREVIOUS_VERSION" candidate/recuro-app.apk "$GITHUB_RUN_NUMBER"
+          bash scripts/verify-update.sh old-key.apk 30 candidate/recuro-app.apk "$GITHUB_RUN_NUMBER"
+
+  publish:
+    needs: [build, validate-update]
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish == true)
     runs-on: ubuntu-latest
     permissions:
