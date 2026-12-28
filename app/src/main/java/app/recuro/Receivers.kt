@@ -162,7 +162,7 @@ object UpdateDownloader {
         val id = prefs(c).getLong(KEY_ID, -1)
         val version = prefs(c).getLong(KEY_VERSION, -1)
         val installed = PackageInfoCompat.getLongVersionCode(c.packageManager.getPackageInfo(c.packageName, 0))
-        return if ((version == -1L || version > installed) && status(c, id) == DownloadManager.STATUS_SUCCESSFUL) id else null
+        return if (version > installed && status(c, id) == DownloadManager.STATUS_SUCCESSFUL) id else null
     }
 
     /** Пользователь может начать установку через уведомление, если ОС блокирует фоновый startActivity. */

@@ -102,7 +102,7 @@ object Store {
     private fun logosDir(c: Context) = File(c.filesDir, "logos").apply { mkdirs() }
     fun logoFile(c: Context, name: String) = File(logosDir(c), name)
 
-    private fun decode(bytes: ByteArray): List<Sub> {
+    private fun decode(bytes: ByteArray, strict: Boolean = true): List<Sub> {
         val a = JSONArray(bytes.toString(Charsets.UTF_8))
         val ids = mutableSetOf<Int>()
         return (0 until a.length()).map {
@@ -114,17 +114,21 @@ object Store {
                 o.optInt("min", 600), o.optString("cur", "RUB").ifEmpty { "RUB" },
                 o.optBoolean("active", true)
             )
-            require(ids.add(sub.id) && sub.name.isNotBlank() && sub.amount.isFinite() && sub.amount > 0)
-            require(sub.remindMin in 0..1439 && sub.period in setOf("M", "Y"))
+            val safeLogo = sub.logo == null || (sub.logo == File(sub.logo).name && sub.logo != "." && sub.logo != "..")
             require(LocalDate.ofEpochDay(sub.remindDay).year in 1..9999)
-            require(sub.logo == null || (sub.logo == File(sub.logo).name && sub.logo != "." && sub.logo != ".."))
-            sub
+            if (strict) {
+                require(ids.add(sub.id) && sub.amount.isFinite())
+                require(sub.remindMin in 0..1439 && safeLogo)
+            }
+            // Сохраняем совместимость со старыми версиями, в которых были пустые/нулевые записи.
+            sub.copy(remindMin = sub.remindMin.coerceIn(0, 1439),
+                period = if (sub.period == "Y") "Y" else "M", logo = if (safeLogo) sub.logo else null)
         }
     }
 
     fun load(c: Context): List<Sub> {
         val f = dbFile(c)
-        return try { decode(AtomicFile(f).readFully()) } catch (_: Exception) { emptyList() }
+        return try { decode(AtomicFile(f).readFully(), strict = false) } catch (_: Exception) { emptyList() }
     }
 
     private fun atomicWrite(file: File, bytes: ByteArray) {
@@ -224,7 +228,8 @@ object Store {
                     }
                 }
             }
-            val dst = c.contentResolver.openOutputStream(uri, "rwt") ?: throw IOException("Can't open backup")
+            val dst = runCatching { c.contentResolver.openOutputStream(uri, "rwt") }.getOrNull()
+                ?: c.contentResolver.openOutputStream(uri) ?: throw IOException("Can't open backup")
             dst.use { output -> tmp.inputStream().use { it.copyTo(output) }; output.flush() }
             true
         } catch (_: Exception) { false } finally { tmp.delete() }
@@ -280,7 +285,7 @@ object Store {
 
 object Prefs {
     private fun p(c: Context) = c.getSharedPreferences("settings", Context.MODE_PRIVATE)
-    fun defaultMin(c: Context) = p(c).getInt("defaultMin", 600)
+    fun defaultMin(c: Context) = p(c).getInt("defaultMin", 600).coerceIn(0, 1439)
     fun setDefaultMin(c: Context, v: Int) = p(c).edit().putInt("defaultMin", v).apply()
 
     fun themeMode(c: Context): ThemeMode =

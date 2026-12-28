@@ -29,6 +29,22 @@ class CoreTest {
         assertEquals(LocalDate.of(2030, 12, 31), nextOccurrence(future, ZonedDateTime.of(2028, 1, 1, 0, 0, 0, 0, zone)).toLocalDate())
     }
 
+    @Test fun legacyZipAndDefaultFields() {
+        val file = File(context.cacheDir, "legacy.zip")
+        val data = """[{"id":99,"name":"Legacy","amount":0.0,"day":${LocalDate.of(2026, 12, 31).toEpochDay()}}]"""
+        ZipOutputStream(file.outputStream()).use { z ->
+            z.putNextEntry(ZipEntry("subs.json")); z.write(data.toByteArray()); z.closeEntry()
+        }
+        assertTrue(Store.restore(context, Uri.fromFile(file)))
+        val sub = Store.load(context).single()
+        assertEquals("Legacy", sub.name)
+        assertEquals("RUB", sub.currency)
+        assertEquals("M", sub.period)
+        assertTrue(sub.active)
+        assertEquals(600, sub.remindMin)
+        assertEquals(0.0, sub.amount, 0.0)
+    }
+
     @Test fun backupRoundTripAndInvalidArchive() {
         val sample = Sub(10, "Backup", 42.5, LocalDate.of(2026, 12, 31).toEpochDay(), "sample.png", currency = "EUR", active = false)
         Store.logoFile(context, "sample.png").writeBytes(byteArrayOf(1, 2, 3))

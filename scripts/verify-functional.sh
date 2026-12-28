@@ -20,7 +20,10 @@ trap 'adb shell cmd deviceidle unforce || true; adb shell dumpsys battery reset 
 adb shell am kill app.recuro
 adb shell dumpsys battery unplug
 adb shell input keyevent 223
-adb shell cmd deviceidle force-idle
+# Older API 28 emulator images ship with deep idle disabled. Enable it on the disposable emulator first.
+adb shell cmd deviceidle enable deep
+adb shell cmd deviceidle enabled deep | tr -d '\r' | grep -Fx 1
+adb shell cmd deviceidle force-idle deep
 adb shell dumpsys deviceidle get deep | tr -d '\r' | grep -Fx IDLE
 passed=0
 for _ in $(seq 1 36); do
