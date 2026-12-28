@@ -68,12 +68,12 @@ private val AGREEMENT_TEXT = listOf(
 private val PRIVACY_TEXT = listOf(
     "Политика конфиденциальности Recuro. Редакция: декабрь 2026. Коротко: Recuro не собирает, не передаёт и не продаёт ваши личные данные.",
     "1. Какие данные есть в Приложении. Названия подписок, суммы, валюты, даты и время напоминаний, выбранные логотипы и настройки (тема, время по умолчанию, сортировка).",
-    "2. Где они хранятся. Только в памяти вашего устройства, в закрытом хранилище Приложения. Разработчик не имеет к ним доступа: у Приложения нет аккаунтов и собственных серверов.",
+    "2. Где они хранятся. В закрытом хранилище Приложения на устройстве. Если вы включили системное резервное копирование Android, ОС может хранить резервную копию в вашем аккаунте Google. Разработчик не имеет доступа к данным: у Приложения нет аккаунтов и собственных серверов.",
     "3. Что не собирается. Аналитика, рекламные идентификаторы, геолокация, контакты, данные платёжных карт и банковских счетов. Приложение их не запрашивает и не использует.",
     "4. Интернет-запросы. Приложение обращается только к GitHub (api.github.com), чтобы узнать о новой версии, и к адресу изображения, который вы сами указали при добавлении логотипа. В этих запросах не передаются ваши подписки и личные данные. Как и любой сервер, GitHub или сайт с картинкой могут видеть технические данные соединения, например IP-адрес.",
     "5. Разрешения. Уведомления: чтобы присылать напоминания. Точные будильники: чтобы напоминания приходили вовремя. Интернет: для проверки обновлений и загрузки логотипа по ссылке. Автозапуск после перезагрузки: чтобы восстановить напоминания. Доступ к фото и файлам не запрашивается: изображение выбирается через системное окно выбора.",
     "6. Резервные копии. Файл копии создаётся по вашему запросу и сохраняется там, где вы укажете. Он содержит все ваши подписки и логотипы и не шифруется, поэтому храните его в надёжном месте и не передавайте посторонним.",
-    "7. Удаление данных. Все данные удаляются при удалении Приложения или очистке его данных в настройках Android. Отдельную подписку можно удалить в её карточке.",
+    "7. Удаление данных. Локальные данные удаляются при удалении Приложения или очистке его данных в настройках Android. Отдельную подписку можно удалить в её карточке. Созданными резервными копиями пользователь управляет отдельно.",
     "8. Дети. Приложение не собирает персональные данные, в том числе данные детей.",
     "9. Изменения политики. При изменениях будет обновлена дата редакции. Актуальный текст всегда доступен в этом разделе.",
     "Вопросы по конфиденциальности: github.com/userwithroot/recuro-app (раздел Issues)."
@@ -246,10 +246,11 @@ fun OptionsScreen(
     val scope = rememberCoroutineScope()
     var alertSound by remember { mutableStateOf(Prefs.alertSound(ctx)) }
     var showSound by remember { mutableStateOf(false) }
+    var defaultMin by remember { mutableStateOf(Prefs.defaultMin(ctx)) }
+    var showDefaultTime by remember { mutableStateOf(false) }
     var showTheme by remember { mutableStateOf(false) }
     var showAgreement by remember { mutableStateOf(false) }
     var showPrivacy by remember { mutableStateOf(false) }
-    var msg by remember { mutableStateOf<String?>(null) }
     var checking by remember { mutableStateOf(false) }
     var enabled by remember { mutableStateOf(Notifier.enabled(ctx)) }
     var exact by remember { mutableStateOf(Reminder.exactAllowed(ctx)) }
@@ -277,7 +278,7 @@ fun OptionsScreen(
     val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
         if (it != null) {
             val ok = onRestore(it)
-            if (ok) alertSound = Prefs.alertSound(ctx)
+            if (ok) { alertSound = Prefs.alertSound(ctx); defaultMin = Prefs.defaultMin(ctx); enabled = Notifier.enabled(ctx) }
             android.widget.Toast.makeText(ctx, if (ok) "Резервная копия восстановлена" else "Не удалось восстановить: проверьте файл", android.widget.Toast.LENGTH_SHORT).show()
         }
     }
@@ -364,10 +365,20 @@ fun OptionsScreen(
             )
             OptionRow(
                 palette = palette,
+                icon = Icons.Outlined.Schedule,
+                title = "Время по умолчанию",
+                subtitle = "${timeText(defaultMin)} для новых подписок",
+                onClick = { showDefaultTime = true }
+            )
+            OptionRow(
+                palette = palette,
                 icon = Icons.Outlined.Notifications,
                 title = "Тестовое уведомление",
                 subtitle = "Проверить доставку и оформление",
-                onClick = { Notifier.show(ctx, 1, "Recuro", "Так будет выглядеть напоминание") }
+                onClick = {
+                    if (!Notifier.show(ctx, 1, "Recuro", "Так будет выглядеть напоминание"))
+                        android.widget.Toast.makeText(ctx, "Разрешите уведомления в настройках Android", android.widget.Toast.LENGTH_LONG).show()
+                }
             )
         }
 
@@ -414,7 +425,6 @@ fun OptionsScreen(
                     if (!checking) {
                         scope.launch {
                             checking = true
-                            msg = null
                             try {
                                 val found = onUpdateCheck()
                                 if (found == null) android.widget.Toast.makeText(ctx, "Обновлений нет", android.widget.Toast.LENGTH_SHORT).show()
@@ -459,6 +469,11 @@ fun OptionsScreen(
     if (showTheme) {
         ThemeDialog(themeMode, palette, { onThemeChange(it); showTheme = false }) { showTheme = false }
     }
+    if (showDefaultTime) {
+        TimeDialog(defaultMin, palette, { min ->
+            Prefs.setDefaultMin(ctx, min); defaultMin = min; showDefaultTime = false
+        }, { showDefaultTime = false })
+    }
     if (showSound) {
         RecuroDialog(title = "Звук уведомления", palette = palette, onDismiss = { showSound = false }) {
             AlertSound.entries.forEach { s ->
@@ -470,6 +485,8 @@ fun OptionsScreen(
                             Prefs.setAlertSound(ctx, s)
                             alertSound = s
                             Notifier.ensureChannel(ctx)
+                            enabled = Notifier.enabled(ctx)
+                            Reminder.reconcile(ctx)
                             showSound = false
                         }
                         .padding(vertical = 4.dp, horizontal = 2.dp),
@@ -481,6 +498,8 @@ fun OptionsScreen(
                             Prefs.setAlertSound(ctx, s)
                             alertSound = s
                             Notifier.ensureChannel(ctx)
+                            enabled = Notifier.enabled(ctx)
+                            Reminder.reconcile(ctx)
                             showSound = false
                         },
                         colors = RadioButtonDefaults.colors(

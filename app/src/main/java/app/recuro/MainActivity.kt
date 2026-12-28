@@ -170,19 +170,29 @@ fun App() {
         }
     }
 
-    fun upsert(s: Sub) {
+    fun upsert(s: Sub): Boolean {
         val i = subs.indexOfFirst { it.id == s.id }
         val previous = subs.getOrNull(i)
+        val next = subs.toMutableList().apply { if (i >= 0) set(i, s) else add(s) }
+        if (runCatching { Store.save(ctx, next) }.isFailure) {
+            android.widget.Toast.makeText(ctx, "Не удалось сохранить подписку", android.widget.Toast.LENGTH_LONG).show()
+            return false
+        }
         if (i >= 0) subs[i] = s else subs.add(s)
-        Store.save(ctx, subs.toList())
         if (previous != null && (!s.active || previous.remindDay != s.remindDay || previous.remindMin != s.remindMin || previous.period != s.period)) Reminder.forget(ctx, previous)
         Reminder.reconcile(ctx)
+        return true
     }
-    fun remove(s: Sub) {
+    fun remove(s: Sub): Boolean {
+        val next = subs.filterNot { it.id == s.id }
+        if (runCatching { Store.save(ctx, next) }.isFailure) {
+            android.widget.Toast.makeText(ctx, "Не удалось удалить подписку", android.widget.Toast.LENGTH_LONG).show()
+            return false
+        }
         subs.removeAll { it.id == s.id }
-        Store.save(ctx, subs.toList())
         Reminder.forget(ctx, s)
         Reminder.reconcile(ctx)
+        return true
     }
     fun go(t: Int) { tab = t; editing = null; formKey++ }
 
@@ -337,8 +347,8 @@ fun App() {
                         FormScreen(
                             init = editing,
                             palette = palette,
-                            onSave = { upsert(it); go(0) },
-                            onDelete = editing?.let { e -> { remove(e); go(0) } }
+                            onSave = { if (upsert(it)) go(0) },
+                            onDelete = editing?.let { e -> { if (remove(e)) go(0) } }
                         )
                     }
                     else -> OptionsScreen(
