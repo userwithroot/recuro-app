@@ -74,6 +74,16 @@ jobs:
       - name: Verify compressed DEX and report APK size
         run: |
           python3 scripts/check-apk.py recuro-app.apk
+      - name: Build debug instrumentation tests
+        run: gradle assembleDebug assembleDebugAndroidTest -Pvc=${{ github.run_number }}
+      - name: Save functional tests
+        uses: actions/upload-artifact@v4
+        with:
+          name: recuro-functional-tests
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          if-no-files-found: error
       - name: Save verified APK
         uses: actions/upload-artifact@v4
         with:
@@ -97,6 +107,10 @@ jobs:
         with:
           name: recuro-apk
           path: candidate
+      - uses: actions/download-artifact@v4
+        with:
+          name: recuro-functional-tests
+          path: functional
       - name: Download previous releases
         shell: bash
         env:
@@ -153,6 +167,7 @@ jobs:
           adb shell input keyevent 82 || true
           bash scripts/verify-update.sh latest.apk "$PREVIOUS_VERSION" candidate/recuro-app.apk "$GITHUB_RUN_NUMBER"
           bash scripts/verify-update.sh old-key.apk 30 candidate/recuro-app.apk "$GITHUB_RUN_NUMBER"
+          bash scripts/verify-functional.sh functional
 
   publish:
     needs: [build, validate-update]

@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+[[ $(adb get-serialno) == emulator-* ]]
+root=${1:?Functional artifact directory required}
+app=$(find "$root" -name app-debug.apk -type f -print -quit)
+tests=$(find "$root" -name app-debug-androidTest.apk -type f -print -quit)
+test -f "$app" && test -f "$tests"
+adb install -g "$app"
+adb install -g "$tests"
+instrument() {
+  local result
+  result=$(adb shell am instrument -w -e class "$1" app.recuro.test/androidx.test.runner.AndroidJUnitRunner | tr -d '\r')
+  printf '%s\n' "$result"
+  grep -E '^OK \([1-9][0-9]* tests?\)' <<< "$result"
+}
+instrument app.recuro.CoreTest
+# The instrumentation prepares two coincident real reminders. Then finish the test process and force normal Android Doze.
+instrument app.recuro.BackgroundAlarmTest
+trap 'adb shell cmd deviceidle unforce || true; adb shell dumpsys battery reset || true; adb shell input keyevent 224 || true' EXIT
+adb shell am kill app.recuro
+adb shell dumpsys battery unplug
+adb shell input keyevent 223
+adb shell cmd deviceidle force-idle
+adb shell dumpsys deviceidle get deep | tr -d '\r' | grep -Fx IDLE
+passed=0
+for _ in $(seq 1 36); do
+  dump=$(adb shell dumpsys notification --noredact)
+  if grep -F 'recuro-doze-A' <<< "$dump" >/dev/null && grep -F 'recuro-doze-B' <<< "$dump" >/dev/null; then
+    if grep -F 'recuro-doze-INACTIVE' <<< "$dump" >/dev/null; then echo 'Inactive subscription notified'; exit 1; fi
+    passed=1
+    break
+  fi
+  sleep 5
+done
+test "$passed" -eq 1 || { adb shell dumpsys alarm; adb shell dumpsys notification --noredact; exit 1; }
+echo 'PASS: both coincident reminders were delivered in Android Doze, inactive subscription was not notified.'

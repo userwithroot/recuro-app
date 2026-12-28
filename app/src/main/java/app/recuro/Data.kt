@@ -6,6 +6,10 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
+import android.util.AtomicFile
+import java.io.InputStream
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 import android.graphics.BitmapFactory
 import android.net.Uri
 import org.json.JSONArray
@@ -15,7 +19,6 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.time.LocalDate
-import java.time.LocalTime
 import java.time.ZoneId
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -79,52 +82,81 @@ fun occurrence(s: Sub, k: Long): LocalDate {
     return if (s.period == "Y") base.plusYears(k) else base.plusMonths(k)
 }
 
-/** Ближайшая дата напоминания, начиная с сегодняшнего дня. */
-fun nextDate(s: Sub): LocalDate {
-    val now = LocalDate.now()
-    val minuteNow = LocalTime.now().let { it.hour * 60 + it.minute }
-    var k = 0L
-    while (true) {
-        val candidate = occurrence(s, k)
-        if (candidate > now || (candidate == now && s.remindMin > minuteNow)) return candidate
-        k++
-    }
+/** Ближайшее событие без перебора всех прошедших месяцев/лет. */
+fun nextOccurrence(s: Sub, now: java.time.ZonedDateTime): java.time.ZonedDateTime {
+    val base = LocalDate.ofEpochDay(s.remindDay)
+    val delta = if (s.period == "Y") (now.year.toLong() - base.year)
+        else (now.year.toLong() - base.year) * 12 + now.monthValue - base.monthValue
+    var k = delta.coerceAtLeast(0)
+    fun at(index: Long) = occurrence(s, index).atTime(s.remindMin / 60, s.remindMin % 60).atZone(now.zone)
+    var result = at(k)
+    if (!result.isAfter(now)) result = at(++k)
+    return result
 }
+
+/** Ближайшая дата напоминания, учитывая местный часовой пояс. */
+fun nextDate(s: Sub): LocalDate = nextOccurrence(s, java.time.ZonedDateTime.now()).toLocalDate()
 
 object Store {
     private fun dbFile(c: Context) = File(c.filesDir, "subs.json")
     private fun logosDir(c: Context) = File(c.filesDir, "logos").apply { mkdirs() }
     fun logoFile(c: Context, name: String) = File(logosDir(c), name)
 
+    private fun decode(bytes: ByteArray): List<Sub> {
+        val a = JSONArray(bytes.toString(Charsets.UTF_8))
+        val ids = mutableSetOf<Int>()
+        return (0 until a.length()).map {
+            val o = a.getJSONObject(it)
+            val sub = Sub(
+                o.getInt("id"), o.getString("name"), o.getDouble("amount"),
+                o.getLong("day"), o.optString("logo").ifEmpty { null },
+                o.optString("period", "M").ifEmpty { "M" },
+                o.optInt("min", 600), o.optString("cur", "RUB").ifEmpty { "RUB" },
+                o.optBoolean("active", true)
+            )
+            require(ids.add(sub.id) && sub.name.isNotBlank() && sub.amount.isFinite() && sub.amount > 0)
+            require(sub.remindMin in 0..1439 && sub.period in setOf("M", "Y"))
+            require(LocalDate.ofEpochDay(sub.remindDay).year in 1..9999)
+            require(sub.logo == null || (sub.logo == File(sub.logo).name && sub.logo != "." && sub.logo != ".."))
+            sub
+        }
+    }
+
     fun load(c: Context): List<Sub> {
         val f = dbFile(c)
-        if (!f.exists()) return emptyList()
-        return try {
-            val a = JSONArray(f.readText())
-            (0 until a.length()).map {
-                val o = a.getJSONObject(it)
-                Sub(
-                    o.getInt("id"), o.getString("name"), o.getDouble("amount"),
-                    o.getLong("day"), o.optString("logo").ifEmpty { null },
-                    o.optString("period", "M").ifEmpty { "M" },
-                    o.optInt("min", 600),
-                    o.optString("cur", "RUB").ifEmpty { "RUB" },
-                    o.optBoolean("active", true)
-                )
-            }
-        } catch (e: Exception) { emptyList() }
+        return try { decode(AtomicFile(f).readFully()) } catch (_: Exception) { emptyList() }
+    }
+
+    private fun atomicWrite(file: File, bytes: ByteArray) {
+        val atomic = AtomicFile(file)
+        val stream = atomic.startWrite()
+        try { stream.write(bytes); atomic.finishWrite(stream) }
+        catch (e: Exception) { atomic.failWrite(stream); throw e }
     }
 
     fun save(c: Context, list: List<Sub>) {
         val a = JSONArray()
         list.forEach {
-            a.put(
-                JSONObject().put("id", it.id).put("name", it.name)
-                    .put("amount", it.amount).put("day", it.remindDay)
-                    .put("logo", it.logo ?: "").put("period", it.period).put("min", it.remindMin).put("cur", it.currency).put("active", it.active)
-            )
+            a.put(JSONObject().put("id", it.id).put("name", it.name)
+                .put("amount", it.amount).put("day", it.remindDay)
+                .put("logo", it.logo ?: "").put("period", it.period).put("min", it.remindMin)
+                .put("cur", it.currency).put("active", it.active))
         }
-        dbFile(c).writeText(a.toString())
+        atomicWrite(dbFile(c), a.toString().toByteArray())
+    }
+
+    private fun readLimited(input: InputStream, limit: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            total += n
+            if (total > limit) throw IOException("File too large")
+            out.write(buffer, 0, n)
+        }
+        return out.toByteArray()
     }
 
     /** Копирует картинку из галереи в память приложения (уменьшая до ~512px). */
@@ -152,7 +184,7 @@ object Store {
             conn.readTimeout = 15000
             conn.instanceFollowRedirects = true
             conn.setRequestProperty("User-Agent", "Recuro")
-            val bytes = conn.inputStream.use { it.readBytes() }
+            val bytes = try { conn.inputStream.use { readLimited(it, 15_000_000) } } finally { conn.disconnect() }
             if (bytes.isEmpty() || bytes.size > 15_000_000) null else {
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
@@ -171,64 +203,79 @@ object Store {
 
     private val BACKUP_MAGIC = byteArrayOf('R'.code.toByte(), 'C'.code.toByte(), 'R'.code.toByte(), '1'.code.toByte())
 
-    /** Бэкап в фирменном формате Recuro (.recuro): заголовок RCR1 + ZIP с базой, логотипами и настройками. */
-    fun export(c: Context, uri: Uri): Boolean = try {
+    /** Бэкап RCR1 + ZIP с базой, логотипами и настройками. */
+    fun export(c: Context, uri: Uri): Boolean {
         val tmp = File(c.cacheDir, "backup_tmp_${System.currentTimeMillis()}.recuro")
-        FileOutputStream(tmp).use { out ->
-            out.write(byteArrayOf('R'.code.toByte(), 'C'.code.toByte(), 'R'.code.toByte(), '1'.code.toByte()))
-            ZipOutputStream(out.buffered()).use { z ->
-                z.putNextEntry(ZipEntry("subs.json"))
-                z.write(dbFile(c).takeIf { it.exists() }?.readBytes() ?: "[]".toByteArray())
-                z.closeEntry()
-                z.putNextEntry(ZipEntry("settings.json"))
-                z.write(Prefs.toJson(c).toByteArray())
-                z.closeEntry()
-                logosDir(c).listFiles()?.forEach { f ->
-                    if (f.isFile) {
-                        z.putNextEntry(ZipEntry("logos/${f.name}"))
-                        z.write(f.readBytes())
-                        z.closeEntry()
+        return try {
+            FileOutputStream(tmp).use { out ->
+                out.write(BACKUP_MAGIC)
+                ZipOutputStream(out.buffered()).use { z ->
+                    fun entry(name: String, data: ByteArray) {
+                        z.putNextEntry(ZipEntry(name)); z.write(data); z.closeEntry()
+                    }
+                    val subs = dbFile(c).takeIf { it.exists() }?.let { AtomicFile(it).readFully() } ?: "[]".toByteArray()
+                    val decoded = decode(subs)
+                    entry("subs.json", subs)
+                    entry("settings.json", Prefs.toJson(c).toByteArray())
+                    // Экспортируем только изображения, используемые подписками.
+                    decoded.mapNotNull { it.logo }.distinct().forEach { name ->
+                        val f = logoFile(c, name)
+                        if (f.isFile) entry("logos/$name", f.readBytes())
                     }
                 }
             }
-        }
-        val outStream = c.contentResolver.openOutputStream(uri, "rwt") ?: c.contentResolver.openOutputStream(uri)
-        if (outStream == null) {
-            tmp.delete()
-            false
-        } else {
-            outStream.use { dst ->
-                tmp.inputStream().use { src -> src.copyTo(dst) }
-                dst.flush()
-            }
-            tmp.delete()
+            val dst = c.contentResolver.openOutputStream(uri, "rwt") ?: throw IOException("Can't open backup")
+            dst.use { output -> tmp.inputStream().use { it.copyTo(output) }; output.flush() }
             true
-        }
-    } catch (e: Exception) {
-        false
+        } catch (_: Exception) { false } finally { tmp.delete() }
     }
 
-    fun restore(c: Context, uri: Uri) {
-        c.contentResolver.openInputStream(uri)?.use { input ->
+    /** Читаем и проверяем весь архив до замены существующей базы. Поддерживаем старый ZIP без RCR1. */
+    fun restore(c: Context, uri: Uri): Boolean = try {
+        val entries = mutableMapOf<String, ByteArray>()
+        var total = 0L
+        val input = c.contentResolver.openInputStream(uri) ?: throw IOException("Can't open backup")
+        input.use { raw ->
+            val stream = java.io.PushbackInputStream(raw, 4)
             val header = ByteArray(4)
-            val read = input.read(header)
-            val stream = if (read == 4 && header.contentEquals(BACKUP_MAGIC)) {
-                input
-            } else {
-                java.io.SequenceInputStream(java.io.ByteArrayInputStream(header.copyOf(read.coerceAtLeast(0))), input)
+            var read = 0
+            while (read < header.size) {
+                val n = stream.read(header, read, header.size - read)
+                if (n < 0) break
+                read += n
             }
+            if (read != 4 || !header.contentEquals(BACKUP_MAGIC)) stream.unread(header, 0, read)
             ZipInputStream(stream).use { z ->
                 var e = z.nextEntry
                 while (e != null) {
-                    val n = File(e.name).name
-                    if (e.name == "subs.json") dbFile(c).writeBytes(z.readBytes())
-                    else if (e.name == "settings.json") Prefs.fromJson(c, String(z.readBytes()))
-                    else if (e.name.startsWith("logos/") && n.isNotEmpty()) logoFile(c, n).writeBytes(z.readBytes())
+                    val name = e.name
+                    if (!e.isDirectory) {
+                        val logo = name.removePrefix("logos/")
+                        require(name == "subs.json" || name == "settings.json" ||
+                            (name.startsWith("logos/") && logo.isNotBlank() && logo == File(logo).name && logo != "." && logo != ".."))
+                        require(!entries.containsKey(name) && entries.size < 1000)
+                        val data = readLimited(z, 15_000_000)
+                        total += data.size
+                        require(total <= 64_000_000)
+                        entries[name] = data
+                    }
                     e = z.nextEntry
                 }
             }
         }
-    }
+        val data = entries["subs.json"] ?: throw IOException("Missing subscriptions")
+        decode(data)
+        val settings = entries["settings.json"]?.toString(Charsets.UTF_8)
+        settings?.let { JSONObject(it) }
+        // Восстановление логотипов не изменяет текущую базу до успешной проверки архива.
+        entries.filterKeys { it.startsWith("logos/") }.forEach { (name, bytes) ->
+            atomicWrite(logoFile(c, name.removePrefix("logos/")), bytes)
+        }
+        atomicWrite(dbFile(c), data)
+        settings?.let { Prefs.fromJson(c, it) }
+        true
+    } catch (_: Exception) { false }
+
 }
 
 object Prefs {
@@ -255,14 +302,16 @@ object Prefs {
     fun toJson(c: Context) = JSONObject()
         .put("defaultMin", defaultMin(c))
         .put("themeMode", themeMode(c).code)
+        .put("sortMode", sortMode(c).code)
         .put("alertSound", alertSound(c).code)
         .toString()
 
     fun fromJson(c: Context, s: String) {
         try {
             val o = JSONObject(s)
-            if (o.has("defaultMin")) setDefaultMin(c, o.getInt("defaultMin"))
+            if (o.has("defaultMin")) setDefaultMin(c, o.optInt("defaultMin", 600).coerceIn(0, 1439))
             if (o.has("themeMode")) setThemeMode(c, ThemeMode.fromCode(o.optString("themeMode")))
+            if (o.has("sortMode")) setSortMode(c, SortMode.fromCode(o.optString("sortMode")))
             if (o.has("alertSound")) setAlertSound(c, AlertSound.fromCode(o.optString("alertSound")))
         } catch (e: Exception) { }
     }
@@ -270,36 +319,81 @@ object Prefs {
 
 fun timeText(min: Int) = String.format("%02d:%02d", min / 60, min % 60)
 
+/** Один системный будильник на все подписки: совпадающие платежи не расходуют отдельные квоты Doze. */
 object Reminder {
-    private fun intent(c: Context, s: Sub) = Intent(c, AlarmReceiver::class.java)
-        .putExtra("name", s.name).putExtra("amount", s.amount).putExtra("id", s.id)
-        .putExtra("day", s.remindDay).putExtra("period", s.period).putExtra("min", s.remindMin)
-        .putExtra("cur", s.currency)
-
-    private fun pi(c: Context, s: Sub) = PendingIntent.getBroadcast(
-        c, s.id, intent(c, s), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    private const val ACTION = "app.recuro.PAYMENT_REMINDER"
+    private const val PREFS = "reminder_schedule"
+    private const val GRACE_MS = 48L * 60 * 60 * 1000
+    private fun am(c: Context) = c.getSystemService(AlarmManager::class.java)
+    private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun pending(c: Context): PendingIntent = PendingIntent.getBroadcast(
+        c, 0, Intent(c, AlarmReceiver::class.java).setAction(ACTION),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
 
-    /** Планирует ближайшее уведомление. После срабатывания приёмник планирует следующее. */
-    fun schedule(c: Context, s: Sub) {
-        if (!s.active) return
-        val now = System.currentTimeMillis()
-        var k = 0L
-        var t: Long
-        while (true) {
-            t = occurrence(s, k).atTime(s.remindMin / 60, s.remindMin % 60)
-                .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-            if (t > now) break
-            k++
-        }
-        val am = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms())
-            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, pi(c, s))
-        else
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, pi(c, s))
+    fun exactAllowed(c: Context): Boolean = Build.VERSION.SDK_INT < 31 || am(c).canScheduleExactAlarms()
+    private fun signature(s: Sub, zone: ZoneId) = "${s.remindDay}:${s.remindMin}:${s.period}:$zone"
+
+    /** Удаляем ранее созданные индивидуальные alarms при переходе на общий планировщик. */
+    private fun cancelLegacy(c: Context, s: Sub) {
+        val old = PendingIntent.getBroadcast(c, s.id, Intent(c, AlarmReceiver::class.java),
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)
+        if (old != null) { am(c).cancel(old); old.cancel() }
     }
 
-    fun cancel(c: Context, s: Sub) {
-        (c.getSystemService(Context.ALARM_SERVICE) as AlarmManager).cancel(pi(c, s))
+    /** Восстанавливаем план после запуска, перезагрузки, смены времени и обновления приложения. */
+    fun reconcile(c: Context) {
+        val subs = Store.load(c)
+        val now = java.time.ZonedDateTime.now()
+        val nowMs = now.toInstant().toEpochMilli()
+        val p = prefs(c)
+        val old = try { JSONObject(p.getString("plans", "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
+        val plans = JSONObject()
+        var earliest = Long.MAX_VALUE
+        subs.forEach { s ->
+            cancelLegacy(c, s)
+            if (!s.active) return@forEach
+            val sig = signature(s, now.zone)
+            val previous = old.optJSONObject(s.id.toString())
+            val matching = previous?.takeIf { it.optString("signature") == sig }
+            val planned = matching?.optLong("at", 0) ?: 0
+            var delivered = matching?.optLong("delivered", 0) ?: 0
+            var missed = matching?.optLong("missed", 0) ?: 0
+            if (planned > delivered && planned <= nowMs) missed = maxOf(missed, planned)
+            if (missed > 0 && missed <= nowMs && nowMs - missed <= GRACE_MS) {
+                // Если канал/разрешение отключены, повторим при следующем запуске, пока срок актуален.
+                if (runCatching { Notifier.showPayment(c, s) }.getOrDefault(false)) {
+                    delivered = missed
+                    missed = 0
+                }
+            } else if (missed > 0 && nowMs - missed > GRACE_MS) missed = 0
+            // При переводе часов назад уже показанное событие не должно повторяться.
+            val after = if (delivered > nowMs && delivered - nowMs <= GRACE_MS)
+                java.time.Instant.ofEpochMilli(delivered).atZone(now.zone) else now
+            val next = nextOccurrence(s, after).toInstant().toEpochMilli()
+            plans.put(s.id.toString(), JSONObject().put("signature", sig).put("at", next)
+                .put("delivered", delivered).put("missed", missed))
+            earliest = minOf(earliest, next)
+        }
+        // Сохраняем план до установки: запись переживает выгрузку процесса и перезагрузку.
+        p.edit().putString("plans", plans.toString()).commit()
+        val alarm = pending(c)
+        if (earliest == Long.MAX_VALUE) { am(c).cancel(alarm); alarm.cancel(); return }
+        try {
+            if (exactAllowed(c)) {
+                am(c).setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, earliest, alarm)
+                return
+            }
+        } catch (_: SecurityException) { /* Разрешение могло измениться во время планирования. */ }
+        am(c).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, earliest, alarm)
+    }
+
+    fun forget(c: Context, s: Sub) {
+        cancelLegacy(c, s)
+        val p = prefs(c)
+        val old = try { JSONObject(p.getString("plans", "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
+        old.remove(s.id.toString())
+        p.edit().putString("plans", old.toString()).commit()
+        Notifier.cancelPayment(c, s.id)
     }
 }
