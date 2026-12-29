@@ -158,6 +158,24 @@ object UpdateDownloader {
         installer(c, downloadId)?.let { c.startActivity(it) }
     }
 
+    /** APK уже установлен: удаляем только файл и запись собственного загрузчика этой версии. */
+    fun clearInstalledDownload(c: Context) {
+        val p = prefs(c)
+        val version = p.getLong(KEY_VERSION, -1)
+        val installed = PackageInfoCompat.getLongVersionCode(c.packageManager.getPackageInfo(c.packageName, 0))
+        if (version <= 0L || version > installed) return
+        val id = p.getLong(KEY_ID, -1)
+        if (id != -1L) manager(c).remove(id)
+        c.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)?.let { dir ->
+            val file = File(dir, "recuro-v$version.apk")
+            if (file.exists() && !file.delete()) return
+        }
+        p.edit().remove(KEY_ID).remove(KEY_VERSION).apply()
+        val nm = c.getSystemService(NotificationManager::class.java)
+        nm.cancel("update", 9002)
+        nm.cancel("general", 9001)
+    }
+
     fun completedId(c: Context): Long? {
         val id = prefs(c).getLong(KEY_ID, -1)
         val version = prefs(c).getLong(KEY_VERSION, -1)

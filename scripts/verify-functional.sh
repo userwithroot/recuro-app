@@ -15,6 +15,8 @@ instrument() {
 }
 instrument app.recuro.CoreTest
 instrument app.recuro.RotationTest
+instrument app.recuro.ReminderAccessStatusTest
+instrument app.recuro.UpdateCleanupTest
 # The instrumentation prepares two coincident real reminders. Then finish the test process and force normal Android Doze.
 instrument app.recuro.BackgroundAlarmTest
 trap 'adb shell cmd deviceidle unforce || true; adb shell dumpsys battery reset || true; adb shell input keyevent 224 || true' EXIT
