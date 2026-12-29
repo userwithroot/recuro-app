@@ -18,14 +18,10 @@ sdk=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
 if (( sdk >= 33 )); then
   adb shell pm revoke app.recuro android.permission.POST_NOTIFICATIONS
   adb shell pm clear-permission-flags app.recuro android.permission.POST_NOTIFICATIONS user-set user-fixed
-else
-  adb shell cmd appops set app.recuro POST_NOTIFICATION ignore
 fi
 instrument app.recuro.FirstLaunchPermissionTest
 if (( sdk >= 33 )); then
   adb shell pm grant app.recuro android.permission.POST_NOTIFICATIONS
-else
-  adb shell cmd appops set app.recuro POST_NOTIFICATION allow
 fi
 instrument app.recuro.PermissionOnboardingTest
 instrument app.recuro.CoreTest
