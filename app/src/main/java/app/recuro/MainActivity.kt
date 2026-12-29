@@ -96,6 +96,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -227,6 +228,14 @@ fun App(window: android.view.Window? = null) {
     LaunchedEffect(reminderAccess.hasWarning) {
         if (!reminderAccess.hasWarning && permissionWarningPending) dismissPermissionWarning()
     }
+    var showPermissionWarning by remember { mutableStateOf(false) }
+    LaunchedEffect(agreementAccepted, permissionWarningPending, reminderAccess.hasWarning) {
+        if (agreementAccepted && permissionWarningPending && reminderAccess.hasWarning) {
+            // Let the agreement's closing transition finish before showing the reminder.
+            delay(RecuroDesign.MotionMillis.toLong() + 40L)
+            showPermissionWarning = true
+        } else showPermissionWarning = false
+    }
     LaunchedEffect(Unit) {
         Notifier.ensureChannel(ctx)
         val found = withContext(Dispatchers.IO) { runCatching { Updater.check(ctx) }.getOrNull() }
@@ -296,7 +305,7 @@ fun App(window: android.view.Window? = null) {
             }
         }
         PermissionWarningDialog(palette, reminderAccess,
-            visible = agreementAccepted && permissionWarningPending,
+            visible = showPermissionWarning && permissionWarningPending,
             onDismiss = ::dismissPermissionWarning,
             onOpenOptions = { dismissPermissionWarning(); go(2) })
 

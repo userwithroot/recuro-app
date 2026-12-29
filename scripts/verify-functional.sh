@@ -13,6 +13,21 @@ instrument() {
   printf '%s\n' "$result"
   grep -E '^OK \([1-9][0-9]* tests?\)' <<< "$result"
 }
+# Verify actual first-launch permission refusal before the rest of the suite.
+sdk=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
+if (( sdk >= 33 )); then
+  adb shell pm revoke app.recuro android.permission.POST_NOTIFICATIONS
+  adb shell pm clear-permission-flags app.recuro android.permission.POST_NOTIFICATIONS user-set user-fixed
+else
+  adb shell cmd appops set app.recuro POST_NOTIFICATION ignore
+fi
+instrument app.recuro.FirstLaunchPermissionTest
+if (( sdk >= 33 )); then
+  adb shell pm grant app.recuro android.permission.POST_NOTIFICATIONS
+else
+  adb shell cmd appops set app.recuro POST_NOTIFICATION allow
+fi
+instrument app.recuro.PermissionOnboardingTest
 instrument app.recuro.CoreTest
 instrument app.recuro.RotationTest
 instrument app.recuro.ReminderAccessStatusTest
