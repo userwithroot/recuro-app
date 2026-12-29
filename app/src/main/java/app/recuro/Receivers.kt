@@ -65,7 +65,12 @@ object Notifier {
             nm.getNotificationChannel(Prefs.alertSound(c).channelId)?.importance != NotificationManager.IMPORTANCE_NONE
     }
 
-    fun cancelPayment(c: Context, id: Int) = c.getSystemService(NotificationManager::class.java).cancel("payment", id)
+    fun cancelEarlyPayment(c: Context, id: Int) = c.getSystemService(NotificationManager::class.java).cancel("payment_early", id)
+
+    fun cancelPayment(c: Context, id: Int) {
+        c.getSystemService(NotificationManager::class.java).cancel("payment", id)
+        cancelEarlyPayment(c, id)
+    }
 
     fun show(c: Context, id: Int, title: String, text: String, largeIcon: Bitmap? = null, tag: String = "general"): Boolean {
         if (!enabled(c)) return false
@@ -87,20 +92,23 @@ object Notifier {
         return try { c.getSystemService(NotificationManager::class.java).notify(tag, id, n); true } catch (_: SecurityException) { false }
     }
 
-    fun showPayment(c: Context, sub: Sub): Boolean {
+    fun showPayment(c: Context, sub: Sub, early: Boolean = false): Boolean {
         if (!enabled(c)) return false
         val bmp = sub.logo?.let { name ->
             val f = Store.logoFile(c, name)
             if (f.exists()) BitmapFactory.decodeFile(f.path) else null
         }
-        return show(
+        val shown = show(
             c = c,
             id = sub.id,
-            title = "Оплатите подписку",
+            title = if (early) "Завтра оплата подписки" else "Оплатите подписку",
             text = "${sub.name} на сумму ${money(sub.amount, sub.currency)}",
             largeIcon = bmp,
-            tag = "payment"
+            tag = if (early) "payment_early" else "payment"
         )
+        // Показанное накануне уведомление «Завтра» больше не актуально в день платежа.
+        if (shown && !early) cancelEarlyPayment(c, sub.id)
+        return shown
     }
 }
 
