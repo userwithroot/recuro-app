@@ -83,6 +83,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
@@ -926,7 +927,7 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
                 Logo(logo, 60, palette)
                 Spacer(Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Логотип подписки", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = palette.inkPrimary)
+                    Text("Логотип сервиса", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = palette.inkPrimary)
                     Text(
                         "Нажмите, чтобы выбрать изображение",
                         style = MaterialTheme.typography.bodySmall,
@@ -1003,8 +1004,7 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
             }
         }
 
-        Text("Дата и время", style = MaterialTheme.typography.labelSmall, color = palette.inkSecondary)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(modifier = Modifier.testTag("payment_date_time"), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton(
                 onClick = { showDate = true },
                 modifier = Modifier.weight(1.4f).height(48.dp),
@@ -1021,30 +1021,7 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
             ) { Text(timeText(min)) }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth().toggleable(
-                value = remindDayBefore,
-                onValueChange = { remindDayBefore = it },
-                role = Role.Checkbox
-            ).padding(vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Checkbox(
-                checked = remindDayBefore,
-                onCheckedChange = null,
-                colors = CheckboxDefaults.colors(
-                    checkedColor = palette.inkPrimary,
-                    checkmarkColor = palette.canvas,
-                    uncheckedColor = palette.inkSecondary
-                )
-            )
-            Text("Также напоминать за день до даты в это же время", color = palette.inkPrimary,
-                style = MaterialTheme.typography.bodyMedium)
-        }
-
-        Text("Период оплаты", style = MaterialTheme.typography.labelSmall, color = palette.inkSecondary)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(modifier = Modifier.testTag("payment_period"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
                 selected = period == "M",
                 onClick = { period = "M" },
@@ -1079,6 +1056,28 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
                     borderColor = palette.hairline
                 )
             )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth().testTag("payment_early_reminder").toggleable(
+                value = remindDayBefore,
+                onValueChange = { remindDayBefore = it },
+                role = Role.Checkbox
+            ).padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Checkbox(
+                checked = remindDayBefore,
+                onCheckedChange = null,
+                colors = CheckboxDefaults.colors(
+                    checkedColor = palette.inkPrimary,
+                    checkmarkColor = palette.canvas,
+                    uncheckedColor = palette.inkSecondary
+                )
+            )
+            Text("Также напоминать за сутки", color = palette.inkPrimary,
+                style = MaterialTheme.typography.bodyMedium)
         }
 
         if (init != null) {
@@ -1154,7 +1153,7 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
     }
 
     if (showLogoMenu) {
-        RecuroDialog(title = "Логотип подписки", palette = palette, onDismiss = { showLogoMenu = false }) {
+        RecuroDialog(title = "Логотип сервиса", palette = palette, onDismiss = { showLogoMenu = false }) {
             LogoChoice(palette, Icons.Outlined.PhotoLibrary, "Выбрать из галереи") {
                 showLogoMenu = false
                 pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))

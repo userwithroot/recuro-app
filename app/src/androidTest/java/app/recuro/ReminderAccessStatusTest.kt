@@ -80,6 +80,16 @@ class ReminderAccessStatusTest {
             }
             compose.onNodeWithText(background).assertExists()
             compose.onNodeWithText(if (actual.notificationsEnabled) "Активны" else "Отключены в системе").assertExists()
+            compose.onNodeWithText("ИНТЕРФЕЙС").assertExists()
+            compose.onNodeWithText("Экспорт подписок").assertExists()
+            compose.onNodeWithText("Импорт подписок").assertExists()
+            compose.onNodeWithText("Звук уведомления").performScrollTo().performClick()
+            compose.onNodeWithText("Девушка").assertExists()
+            compose.onNodeWithText("Альтернатива").assertExists()
+            assertEquals("pay", AlertSound.PAY.code)
+            assertEquals("subs_pay", AlertSound.PAY.channelId)
+            assertEquals("recuro_sound", AlertSound.RECURO_SOUND.code)
+            assertEquals("subs_recuro_sound", AlertSound.RECURO_SOUND.channelId)
         }
     }
 }

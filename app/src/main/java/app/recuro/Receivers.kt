@@ -41,7 +41,7 @@ object Notifier {
         nm.createNotificationChannel(
             NotificationChannel(
                 AlertSound.PAY.channelId,
-                "Напоминания (Оплата!)",
+                "Напоминания (${AlertSound.PAY.label})",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
                 setSound(soundUri(c, R.raw.pay_alert), audioAttrs)
@@ -50,7 +50,7 @@ object Notifier {
         nm.createNotificationChannel(
             NotificationChannel(
                 AlertSound.RECURO_SOUND.channelId,
-                "Напоминания (recuro Sound)",
+                "Напоминания (${AlertSound.RECURO_SOUND.label})",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
                 setSound(soundUri(c, R.raw.recuro_sound), audioAttrs)
