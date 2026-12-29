@@ -37,7 +37,6 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -708,7 +707,8 @@ fun ListScreen(
                 if (inactive.isNotEmpty()) {
                     item(key = "inactive_header") {
                         Surface(
-                            modifier = Modifier.fillMaxWidth().clickable { showInactive = !showInactive },
+                            onClick = { showInactive = !showInactive },
+                            modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(16.dp),
                             color = palette.surfaceLow,
                             border = BorderStroke(1.dp, glassBorderBrush(palette))
@@ -751,11 +751,14 @@ private fun SubCard(s: Sub, palette: RecuroPalette, gray: Boolean, onClick: () -
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "sub_scale"
     )
+    // The clickable overload draws the ripple inside the Surface's rounded clip.
+    // An external clickable modifier draws its indication outside that clip.
     Surface(
+        onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick),
+            .graphicsLayer { scaleX = scale; scaleY = scale },
+        interactionSource = interaction,
         shape = RoundedCornerShape(20.dp),
         color = palette.surfaceContainer,
         border = BorderStroke(1.dp, glassBorderBrush(palette))
@@ -981,26 +984,13 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
                         modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = arrowRot }
                     )
                 }
-                DropdownMenu(
+                CurrencyMenu(
                     expanded = showCur,
+                    selected = currency,
+                    palette = palette,
                     onDismissRequest = { showCur = false },
-                    modifier = Modifier
-                        .background(palette.surfaceHigh, RoundedCornerShape(18.dp))
-                        .border(1.dp, glassBorderBrush(palette), RoundedCornerShape(18.dp))
-                ) {
-                    CURRENCIES.forEach { c ->
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    "${c.symbol}  ${c.code} · ${c.name}",
-                                    color = if (c.code == currency) palette.inkPrimary else palette.inkSecondary,
-                                    fontWeight = if (c.code == currency) FontWeight.SemiBold else FontWeight.Normal
-                                )
-                            },
-                            onClick = { currency = c.code; showCur = false }
-                        )
-                    }
-                }
+                    onSelect = { currency = it; showCur = false }
+                )
             }
         }
 
