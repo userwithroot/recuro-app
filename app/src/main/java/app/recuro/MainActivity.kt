@@ -99,6 +99,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        runCatching { UpdateDownloader.clearInstalledDownload(this) }
         Reminder.reconcile(this)
     }
 }
