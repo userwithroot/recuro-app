@@ -1,7 +1,12 @@
 package app.recuro
 
 import android.Manifest
+import android.app.AlarmManager
+import android.app.NotificationManager
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.BitmapFactory
 import android.graphics.Color as AndroidColor
 import android.net.Uri
@@ -15,6 +20,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
@@ -56,6 +65,7 @@ import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -72,6 +82,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -162,7 +176,37 @@ fun App() {
     var updateDialog by remember { mutableStateOf(false) }
     var sortMode by remember { mutableStateOf(Prefs.sortMode(ctx)) }
 
-    val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { Reminder.reconcile(ctx) }
+    // Keep diagnostic state above navigation: the warning must also work on the list/form.
+    var reminderAccess by remember(ctx) { mutableStateOf(ReminderAccessStatus.read(ctx)) }
+    val refreshReminderAccess = { reminderAccess = ReminderAccessStatus.read(ctx) }
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner, ctx) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) refreshReminderAccess()
+        }
+        owner.lifecycle.addObserver(observer)
+        // These broadcasts also cover permission changes while the app stays visible
+        // (e.g. split-screen settings). Background restrictions are refreshed on resume.
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) = refreshReminderAccess()
+        }
+        val filter = IntentFilter().apply {
+            addAction(NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED)
+            addAction(NotificationManager.ACTION_NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED)
+            if (Build.VERSION.SDK_INT >= 31) {
+                addAction(AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED)
+            }
+        }
+        ContextCompat.registerReceiver(ctx, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose {
+            owner.lifecycle.removeObserver(observer)
+            ctx.unregisterReceiver(receiver)
+        }
+    }
+    val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        refreshReminderAccess()
+        Reminder.reconcile(ctx)
+    }
     LaunchedEffect(Unit) {
         Notifier.ensureChannel(ctx)
         if (Build.VERSION.SDK_INT >= 33) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -314,11 +358,10 @@ fun App() {
                                 modifier = Modifier.weight(1f),
                                 onClick = { go(1) }
                             )
-                            NavPill(
+                            OptionsNavPill(
                                 palette = palette,
                                 selected = tab == 2,
-                                label = "Опции",
-                                icon = Icons.Outlined.Tune,
+                                access = reminderAccess,
                                 modifier = Modifier.weight(1f),
                                 onClick = { go(2) }
                             )
@@ -358,6 +401,8 @@ fun App() {
                     else -> OptionsScreen(
                         palette = palette,
                         themeMode = themeMode,
+                        reminderAccess = reminderAccess,
+                        onReminderAccessChanged = refreshReminderAccess,
                         onThemeChange = { mode ->
                             themeMode = mode
                             Prefs.setThemeMode(ctx, mode)
@@ -391,12 +436,34 @@ fun App() {
 }
 
 @Composable
+internal fun OptionsNavPill(
+    palette: RecuroPalette,
+    selected: Boolean,
+    access: ReminderAccessStatus,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) = NavPill(
+    palette = palette,
+    selected = selected,
+    label = "Опции",
+    icon = if (access.hasWarning) Icons.Outlined.ErrorOutline else Icons.Outlined.Tune,
+    modifier = modifier,
+    // Preserve contrast against the selected pill in either theme.
+    iconTint = if (!access.hasWarning) null else if (palette.isDark != selected)
+        Color(0xFFFFAA59) else Color(0xFFB74D00),
+    diagnosticDescription = access.description,
+    onClick = onClick
+)
+
+@Composable
 private fun NavPill(
     palette: RecuroPalette,
     selected: Boolean,
     label: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     modifier: Modifier = Modifier,
+    iconTint: Color? = null,
+    diagnosticDescription: String? = null,
     onClick: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -408,18 +475,23 @@ private fun NavPill(
     )
     val bg = if (selected) palette.inkPrimary else Color.Transparent
     val fg = if (selected) palette.canvas else palette.inkSecondary
+    val isSelected = selected
 
     Row(
         modifier = modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(RoundedCornerShape(18.dp))
             .background(bg)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .semantics {
+                this.selected = isSelected
+                if (diagnosticDescription != null) stateDescription = diagnosticDescription
+            }
+            .clickable(interactionSource = interaction, indication = null, role = Role.Tab, onClick = onClick)
             .padding(vertical = 10.dp, horizontal = 8.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = fg)
+        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = iconTint ?: fg)
         Spacer(Modifier.width(6.dp))
         Text(
             label,

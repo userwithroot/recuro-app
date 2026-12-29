@@ -4,9 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
-import android.app.ActivityManager
 import android.os.Build
-import android.os.PowerManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -35,9 +33,11 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.BatteryStd
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.FileUpload
+import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -46,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -234,9 +235,11 @@ private fun buildMonthText(ctx: Context): String = try {
 } catch (e: Exception) { "" }
 
 @Composable
-fun OptionsScreen(
+internal fun OptionsScreen(
     palette: RecuroPalette,
     themeMode: ThemeMode,
+    reminderAccess: ReminderAccessStatus,
+    onReminderAccessChanged: () -> Unit,
     onThemeChange: (ThemeMode) -> Unit,
     onExport: (Uri) -> Boolean,
     onRestore: (Uri) -> Boolean,
@@ -252,20 +255,16 @@ fun OptionsScreen(
     var showAgreement by remember { mutableStateOf(false) }
     var showPrivacy by remember { mutableStateOf(false) }
     var checking by remember { mutableStateOf(false) }
-    var enabled by remember { mutableStateOf(Notifier.enabled(ctx)) }
-    var exact by remember { mutableStateOf(Reminder.exactAllowed(ctx)) }
+    val enabled = reminderAccess.notificationsEnabled
+    val exact = reminderAccess.exactAllowed
+    val restricted = reminderAccess.backgroundRestricted
+    val unrestricted = reminderAccess.batteryOptimizationIgnored
     var completedUpdate by remember { mutableStateOf(runCatching { UpdateDownloader.completedId(ctx) }.getOrNull()) }
-    var restricted by remember { mutableStateOf(ctx.getSystemService(ActivityManager::class.java).isBackgroundRestricted) }
-    var unrestricted by remember { mutableStateOf(ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)) }
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                enabled = Notifier.enabled(ctx)
-                exact = Reminder.exactAllowed(ctx)
                 completedUpdate = runCatching { UpdateDownloader.completedId(ctx) }.getOrNull()
-                restricted = ctx.getSystemService(ActivityManager::class.java).isBackgroundRestricted
-                unrestricted = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
             }
         }
         owner.lifecycle.addObserver(observer)
@@ -278,7 +277,7 @@ fun OptionsScreen(
     val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
         if (it != null) {
             val ok = onRestore(it)
-            if (ok) { alertSound = Prefs.alertSound(ctx); defaultMin = Prefs.defaultMin(ctx); enabled = Notifier.enabled(ctx) }
+            if (ok) { alertSound = Prefs.alertSound(ctx); defaultMin = Prefs.defaultMin(ctx); onReminderAccessChanged() }
             android.widget.Toast.makeText(ctx, if (ok) "Резервная копия восстановлена" else "Не удалось восстановить: проверьте файл", android.widget.Toast.LENGTH_SHORT).show()
         }
     }
@@ -345,7 +344,7 @@ fun OptionsScreen(
             }
             OptionRow(
                 palette = palette,
-                icon = Icons.Outlined.Schedule,
+                icon = Icons.Outlined.BatteryStd,
                 title = "Фоновая работа",
                 subtitle = when {
                     restricted -> "Ограничена: напоминания могут задерживаться"
@@ -357,7 +356,7 @@ fun OptionsScreen(
             )
             OptionRow(
                 palette = palette,
-                icon = Icons.Outlined.Notifications,
+                icon = Icons.Outlined.MusicNote,
                 title = "Звук уведомления",
                 subtitle = alertSound.label,
                 onClick = { showSound = true }
@@ -384,14 +383,14 @@ fun OptionsScreen(
         OptionSection(title = "Резервная копия", palette = palette) {
             OptionRow(
                 palette = palette,
-                icon = Icons.Outlined.Storage,
+                icon = Icons.Outlined.FileUpload,
                 title = "Создать резервную копию",
                 subtitle = "Подписки, логотипы и настройки",
                 onClick = { export.launch("recuro-backup.recuro") }
             )
             OptionRow(
                 palette = palette,
-                icon = Icons.Outlined.Storage,
+                icon = Icons.Outlined.FileDownload,
                 title = "Восстановить из копии",
                 subtitle = "Заменить текущие данные из файла",
                 onClick = { restore.launch(arrayOf("*/*")) }
@@ -436,7 +435,7 @@ fun OptionsScreen(
             )
             OptionRow(
                 palette = palette,
-                icon = Icons.Outlined.Refresh,
+                icon = ImageVector.vectorResource(R.drawable.ic_github),
                 title = "Репозиторий GitHub",
                 subtitle = Updater.REPO,
                 onClick = {
@@ -484,7 +483,7 @@ fun OptionsScreen(
                             Prefs.setAlertSound(ctx, s)
                             alertSound = s
                             Notifier.ensureChannel(ctx)
-                            enabled = Notifier.enabled(ctx)
+                            onReminderAccessChanged()
                             Reminder.reconcile(ctx)
                             showSound = false
                         }
@@ -497,7 +496,7 @@ fun OptionsScreen(
                             Prefs.setAlertSound(ctx, s)
                             alertSound = s
                             Notifier.ensureChannel(ctx)
-                            enabled = Notifier.enabled(ctx)
+                            onReminderAccessChanged()
                             Reminder.reconcile(ctx)
                             showSound = false
                         },
