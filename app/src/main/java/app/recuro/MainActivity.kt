@@ -5,6 +5,7 @@ import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.BitmapFactory
@@ -195,13 +196,39 @@ fun App(window: android.view.Window? = null) {
             ctx.unregisterReceiver(receiver)
         }
     }
-    val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+    var permissionAttempts by remember { mutableStateOf(Prefs.permissionAttempts(ctx)) }
+    var waitingForPermission by rememberSaveable { mutableStateOf(false) }
+    var permissionWarningPending by remember { mutableStateOf(Prefs.permissionWarningPending(ctx)) }
+    val nextPermission = nextPermissionStep(agreementAccepted, permissionAttempts, reminderAccess)
+    fun resolvePermissionReturn() {
         refreshReminderAccess()
         Reminder.reconcile(ctx)
+        waitingForPermission = false
+    }
+    val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { resolvePermissionReturn() }
+    val permissionSettingsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { resolvePermissionReturn() }
+    fun markAttempt(step: PermissionStep) {
+        permissionAttempts = permissionAttempts or step.flag
+        Prefs.setPermissionAttempts(ctx, permissionAttempts)
+    }
+    val requestRuntimeNotification = nextPermission == PermissionStep.NOTIFICATIONS && Build.VERSION.SDK_INT >= 33 &&
+        ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+    LaunchedEffect(nextPermission, requestRuntimeNotification, waitingForPermission) {
+        if (requestRuntimeNotification && !waitingForPermission) {
+            waitingForPermission = true
+            markAttempt(PermissionStep.NOTIFICATIONS)
+            runCatching { notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS) }.onFailure { resolvePermissionReturn() }
+        }
+    }
+    fun dismissPermissionWarning() {
+        permissionWarningPending = false
+        Prefs.setPermissionWarningPending(ctx, false)
+    }
+    LaunchedEffect(reminderAccess.hasWarning) {
+        if (!reminderAccess.hasWarning && permissionWarningPending) dismissPermissionWarning()
     }
     LaunchedEffect(Unit) {
         Notifier.ensureChannel(ctx)
-        if (Build.VERSION.SDK_INT >= 33) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
         val found = withContext(Dispatchers.IO) { runCatching { Updater.check(ctx) }.getOrNull() }
         update = found
         if (found != null) {
@@ -243,19 +270,42 @@ fun App(window: android.view.Window? = null) {
                 palette = palette,
                 showAcceptButton = true,
                 onAccept = {
+                    refreshReminderAccess()
+                    permissionWarningPending = reminderAccess.hasWarning
+                    Prefs.setPermissionWarningPending(ctx, permissionWarningPending)
                     Prefs.setAgreementAccepted(ctx, true)
                     agreementAccepted = true
                 },
-                visible = !agreementAccepted,
+                visible = !agreementAccepted && nextPermission == null && !waitingForPermission,
                 onDismiss = {}
             )
+
+        // A missing special access is offered with a clear choice before opening system settings.
+        nextPermission?.let { step ->
+            RecuroDialog(title = step.title, palette = palette, onDismiss = { markAttempt(step) },
+                visible = !waitingForPermission && !requestRuntimeNotification,
+                confirmButton = { RecuroDialogAction("Открыть настройки", palette, {
+                    waitingForPermission = true
+                    markAttempt(step)
+                    runCatching { permissionSettingsLauncher.launch(permissionSettings(ctx, step)) }
+                        .recoverCatching { permissionSettingsLauncher.launch(appDetails(ctx)) }
+                        .onFailure { resolvePermissionReturn() }
+                }) },
+                dismissButton = { RecuroDialogAction("Позже", palette, { markAttempt(step) }, primary = false) }) {
+                Text(step.explanation, color = palette.inkSecondary)
+            }
+        }
+        PermissionWarningDialog(palette, reminderAccess,
+            visible = agreementAccepted && permissionWarningPending,
+            onDismiss = ::dismissPermissionWarning,
+            onOpenOptions = { dismissPermissionWarning(); go(2) })
 
         update?.let { u ->
                 RecuroDialog(
                     title = "Доступно обновление",
                     palette = palette,
                     onDismiss = { updateDialog = false },
-                    visible = updateDialog && agreementAccepted,
+                    visible = updateDialog && agreementAccepted && !permissionWarningPending,
                     confirmButton = {
                         TextButton(onClick = {
                             if (runCatching { UpdateDownloader.enqueue(ctx, u.version, u.url) }.isSuccess) {

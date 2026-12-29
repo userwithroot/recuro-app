@@ -313,6 +313,11 @@ object Prefs {
 
     fun agreementAccepted(c: Context): Boolean = p(c).getBoolean("agreementAccepted", false)
     fun setAgreementAccepted(c: Context, v: Boolean) = p(c).edit().putBoolean("agreementAccepted", v).apply()
+    fun permissionAttempts(c: Context): Int = p(c).getInt("permissionAttempts", 0)
+    fun setPermissionAttempts(c: Context, attempts: Int) = p(c).edit().putInt("permissionAttempts", attempts).apply()
+    fun permissionWarningPending(c: Context): Boolean = p(c).getBoolean("permissionWarningPending", false)
+    fun setPermissionWarningPending(c: Context, pending: Boolean) = p(c).edit().putBoolean("permissionWarningPending", pending).apply()
+
 
     fun toJson(c: Context) = JSONObject()
         .put("defaultMin", defaultMin(c))
