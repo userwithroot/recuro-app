@@ -52,6 +52,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
@@ -874,6 +876,7 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
     var showTime by rememberSaveable { mutableStateOf(false) }
     var currency by rememberSaveable { mutableStateOf(init?.currency ?: "RUB") }
     var active by rememberSaveable { mutableStateOf(init?.active ?: true) }
+    var remindDayBefore by rememberSaveable { mutableStateOf(init?.remindDayBefore ?: false) }
     var showCur by rememberSaveable { mutableStateOf(false) }
     var showLogoMenu by rememberSaveable { mutableStateOf(false) }
     var showLink by rememberSaveable { mutableStateOf(false) }
@@ -1019,6 +1022,28 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
             ) { Text(timeText(min)) }
         }
 
+        Row(
+            modifier = Modifier.fillMaxWidth().toggleable(
+                value = remindDayBefore,
+                onValueChange = { remindDayBefore = it },
+                role = Role.Checkbox
+            ).padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Checkbox(
+                checked = remindDayBefore,
+                onCheckedChange = null,
+                colors = CheckboxDefaults.colors(
+                    checkedColor = palette.inkPrimary,
+                    checkmarkColor = palette.canvas,
+                    uncheckedColor = palette.inkSecondary
+                )
+            )
+            Text("Также напоминать за день до даты в это же время", color = palette.inkPrimary,
+                style = MaterialTheme.typography.bodyMedium)
+        }
+
         Text("Период оплаты", style = MaterialTheme.typography.labelSmall, color = palette.inkSecondary)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
@@ -1103,7 +1128,8 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
                         period,
                         min,
                         currency,
-                        active
+                        active,
+                        remindDayBefore
                     )
                 )
             },

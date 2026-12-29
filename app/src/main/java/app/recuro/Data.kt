@@ -18,8 +18,10 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -33,7 +35,8 @@ data class Sub(
     val period: String = "M", // M — ежемесячно, Y — ежегодно
     val remindMin: Int = 600, // время уведомления, минут от полуночи
     val currency: String = "RUB",
-    val active: Boolean = true
+    val active: Boolean = true,
+    val remindDayBefore: Boolean = false
 )
 
 data class Cur(val code: String, val symbol: String, val name: String, val rubRate: Double)
@@ -82,13 +85,18 @@ fun occurrence(s: Sub, k: Long): LocalDate {
     return if (s.period == "Y") base.plusYears(k) else base.plusMonths(k)
 }
 
-/** Ближайшее событие без перебора всех прошедших месяцев/лет. */
-fun nextOccurrence(s: Sub, now: java.time.ZonedDateTime): java.time.ZonedDateTime {
+/** Ближайшее событие без перебора всех прошедших месяцев/лет.
+ *  Сначала рассчитываем дату платежа, затем вычитаем календарный день (не 24 часа). */
+fun nextOccurrence(s: Sub, now: ZonedDateTime, daysBefore: Long = 0): ZonedDateTime {
+    require(daysBefore in 0L..1L)
     val base = LocalDate.ofEpochDay(s.remindDay)
-    val delta = if (s.period == "Y") (now.year.toLong() - base.year)
-        else (now.year.toLong() - base.year) * 12 + now.monthValue - base.monthValue
+    // Для раннего напоминания дата платежа может быть в следующем месяце/году.
+    val reference = now.toLocalDate().plusDays(daysBefore)
+    val delta = if (s.period == "Y") (reference.year.toLong() - base.year)
+        else (reference.year.toLong() - base.year) * 12 + reference.monthValue - base.monthValue
     var k = delta.coerceAtLeast(0)
-    fun at(index: Long) = occurrence(s, index).atTime(s.remindMin / 60, s.remindMin % 60).atZone(now.zone)
+    fun at(index: Long) = occurrence(s, index).minusDays(daysBefore)
+        .atTime(s.remindMin / 60, s.remindMin % 60).atZone(now.zone)
     var result = at(k)
     if (!result.isAfter(now)) result = at(++k)
     return result
@@ -112,7 +120,8 @@ object Store {
                 o.getLong("day"), o.optString("logo").ifEmpty { null },
                 o.optString("period", "M").ifEmpty { "M" },
                 o.optInt("min", 600), o.optString("cur", "RUB").ifEmpty { "RUB" },
-                o.optBoolean("active", true)
+                o.optBoolean("active", true),
+                o.optBoolean("remindDayBefore", false)
             )
             val safeLogo = sub.logo == null || (sub.logo == File(sub.logo).name && sub.logo != "." && sub.logo != "..")
             require(LocalDate.ofEpochDay(sub.remindDay).year in 1..9999)
@@ -144,7 +153,8 @@ object Store {
             a.put(JSONObject().put("id", it.id).put("name", it.name)
                 .put("amount", it.amount).put("day", it.remindDay)
                 .put("logo", it.logo ?: "").put("period", it.period).put("min", it.remindMin)
-                .put("cur", it.currency).put("active", it.active))
+                .put("cur", it.currency).put("active", it.active)
+                .put("remindDayBefore", it.remindDayBefore))
         }
         atomicWrite(dbFile(c), a.toString().toByteArray())
     }
@@ -346,40 +356,73 @@ object Reminder {
         if (old != null) { am(c).cancel(old); old.cancel() }
     }
 
-    /** Восстанавливаем план после запуска, перезагрузки, смены времени и обновления приложения. */
-    fun reconcile(c: Context) {
-        val subs = Store.load(c)
-        val now = java.time.ZonedDateTime.now()
+    /** При смене часового пояса переносим тот же календарный день, а не мгновение. */
+    private fun reproject(ms: Long, s: Sub, oldZone: ZoneId, zone: ZoneId): Long {
+        if (ms == 0L || oldZone == zone) return ms
+        return Instant.ofEpochMilli(ms).atZone(oldZone).toLocalDate()
+            .atTime(s.remindMin / 60, s.remindMin % 60).atZone(zone).toInstant().toEpochMilli()
+    }
+
+    /** Независимое состояние для основной даты и раннего напоминания. */
+    private fun plan(c: Context, s: Sub, now: ZonedDateTime, previous: JSONObject?, oldZone: ZoneId,
+                     early: Boolean, enabled: Boolean): JSONObject {
         val nowMs = now.toInstant().toEpochMilli()
+        fun read(key: String) = reproject(previous?.optLong(key, 0) ?: 0, s, oldZone, now.zone)
+        val planned = read("at")
+        var delivered = read("delivered")
+        var missed = read("missed")
+        if (!enabled) {
+            // Снятие галочки не должно сбрасывать основное напоминание или повторять уже показанное.
+            return JSONObject().put("at", 0).put("delivered", delivered).put("missed", 0)
+        }
+        if (planned > delivered && planned <= nowMs) missed = maxOf(missed, planned)
+        if (missed > 0) {
+            val expiredEarly = early && Instant.ofEpochMilli(missed).atZone(now.zone).toLocalDate().isBefore(now.toLocalDate())
+            // Раннее уведомление не нужно в день платежа (или после него).
+            if (expiredEarly || nowMs - missed > GRACE_MS || missed <= delivered) missed = 0
+            else if (missed <= nowMs && runCatching { Notifier.showPayment(c, s, early) }.getOrDefault(false)) {
+                delivered = missed
+                missed = 0
+            }
+        }
+        // При переводе часов назад уже показанное событие не должно повторяться.
+        val after = if (delivered > nowMs) Instant.ofEpochMilli(delivered).atZone(now.zone) else now
+        val next = nextOccurrence(s, after, if (early) 1L else 0L).toInstant().toEpochMilli()
+        return JSONObject().put("at", next).put("delivered", delivered).put("missed", missed)
+    }
+
+    /** Восстанавливаем план после запуска, перезагрузки, смены времени и обновления приложения. */
+    @Synchronized
+    fun reconcile(c: Context, now: ZonedDateTime = ZonedDateTime.now()) {
+        val subs = Store.load(c)
         val p = prefs(c)
         val old = try { JSONObject(p.getString("plans", "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
         val plans = JSONObject()
         var earliest = Long.MAX_VALUE
         subs.forEach { s ->
             cancelLegacy(c, s)
-            if (!s.active) return@forEach
+            if (!s.active) {
+                Notifier.cancelPayment(c, s.id)
+                return@forEach
+            }
             val sig = signature(s, now.zone)
             val previous = old.optJSONObject(s.id.toString())
-            val matching = previous?.takeIf { it.optString("signature") == sig }
-            val planned = matching?.optLong("at", 0) ?: 0
-            var delivered = matching?.optLong("delivered", 0) ?: 0
-            var missed = matching?.optLong("missed", 0) ?: 0
-            if (planned > delivered && planned <= nowMs) missed = maxOf(missed, planned)
-            if (missed > 0 && missed <= nowMs && nowMs - missed <= GRACE_MS) {
-                // Если канал/разрешение отключены, повторим при следующем запуске, пока срок актуален.
-                if (runCatching { Notifier.showPayment(c, s) }.getOrDefault(false)) {
-                    delivered = missed
-                    missed = 0
-                }
-            } else if (missed > 0 && nowMs - missed > GRACE_MS) missed = 0
-            // При переводе часов назад уже показанное событие не должно повторяться.
-            val after = if (delivered > nowMs && delivered - nowMs <= GRACE_MS)
-                java.time.Instant.ofEpochMilli(delivered).atZone(now.zone) else now
-            val next = nextOccurrence(s, after).toInstant().toEpochMilli()
-            plans.put(s.id.toString(), JSONObject().put("signature", sig).put("at", next)
-                .put("delivered", delivered).put("missed", missed))
-            earliest = minOf(earliest, next)
+            // Формат основной записи прежний: сохраняем план/историю из v43; добавляем вложенный early.
+            val oldParts = previous?.optString("signature")?.split(":", limit = 4)
+            val sameSchedule = oldParts != null && oldParts.size == 4 && oldParts.take(3).joinToString(":") == "${s.remindDay}:${s.remindMin}:${s.period}"
+            val oldZone = if (sameSchedule) runCatching { ZoneId.of(oldParts!![3]) }.getOrNull() else null
+            val matching = previous?.takeIf { oldZone != null }
+            val payment = plan(c, s, now, matching, oldZone ?: now.zone, early = false, enabled = true)
+            val early = plan(c, s, now, matching?.optJSONObject("early"), oldZone ?: now.zone,
+                early = true, enabled = s.remindDayBefore)
+            if (!s.remindDayBefore) Notifier.cancelEarlyPayment(c, s.id)
+            plans.put(s.id.toString(), payment.put("signature", sig).put("early", early))
+            earliest = minOf(earliest, payment.getLong("at"))
+            if (s.remindDayBefore) earliest = minOf(earliest, early.getLong("at"))
         }
+        // Если запись исчезла (например, после восстановления), не оставляем её уведомления.
+        val currentIds = subs.mapTo(mutableSetOf()) { it.id.toString() }
+        old.keys().forEach { id -> if (id !in currentIds) id.toIntOrNull()?.let { Notifier.cancelPayment(c, it) } }
         // Сохраняем план до установки: запись переживает выгрузку процесса и перезагрузку.
         p.edit().putString("plans", plans.toString()).commit()
         val alarm = pending(c)
@@ -393,6 +436,7 @@ object Reminder {
         am(c).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, earliest, alarm)
     }
 
+    @Synchronized
     fun forget(c: Context, s: Sub) {
         cancelLegacy(c, s)
         val p = prefs(c)
