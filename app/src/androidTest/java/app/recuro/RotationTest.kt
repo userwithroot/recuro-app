@@ -53,7 +53,16 @@ class RotationTest {
                 compose.onNodeWithText("Новая подписка").assertExists()
                 compose.onNode(hasSetTextAction() and hasText("Название")).performTextInput("Unsaved draft")
                 compose.onNode(hasSetTextAction() and hasText("Стоимость")).performTextInput("123")
-                val earlyLabel = "Также напоминать за день до даты в это же время"
+                val earlyLabel = "Также напоминать за сутки"
+                compose.onNodeWithText("Дата и время").assertDoesNotExist()
+                compose.onNodeWithText("Период оплаты").assertDoesNotExist()
+                compose.onNodeWithText("Логотип сервиса").assertExists()
+                compose.onNodeWithText("Каждый месяц").assertExists()
+                compose.onNodeWithText("Каждый год").assertExists()
+                val earlyY = compose.onNodeWithTag("payment_early_reminder", useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y
+                val periodY = compose.onNodeWithTag("payment_period", useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y
+                val dateY = compose.onNodeWithTag("payment_date_time", useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y
+                assertTrue(dateY < periodY && periodY < earlyY)
                 compose.onNodeWithText(earlyLabel).performScrollTo().assertIsOff().performClick().assertIsOn()
                 landscape()
                 compose.onNodeWithText("Новая подписка").assertExists()

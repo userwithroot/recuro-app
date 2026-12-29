@@ -272,13 +272,13 @@ internal fun OptionsScreen(
     }
 
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) {
-        if (it != null) android.widget.Toast.makeText(ctx, if (onExport(it)) "Резервная копия сохранена" else "Не удалось сохранить копию", android.widget.Toast.LENGTH_SHORT).show()
+        if (it != null) android.widget.Toast.makeText(ctx, if (onExport(it)) "Подписки экспортированы" else "Не удалось экспортировать подписки", android.widget.Toast.LENGTH_SHORT).show()
     }
     val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
         if (it != null) {
             val ok = onRestore(it)
             if (ok) { alertSound = Prefs.alertSound(ctx); defaultMin = Prefs.defaultMin(ctx); onReminderAccessChanged() }
-            android.widget.Toast.makeText(ctx, if (ok) "Резервная копия восстановлена" else "Не удалось восстановить: проверьте файл", android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(ctx, if (ok) "Подписки импортированы" else "Не удалось импортировать: проверьте файл", android.widget.Toast.LENGTH_SHORT).show()
         }
     }
     val pkgInfo = remember { ctx.packageManager.getPackageInfo(ctx.packageName, 0) }
@@ -297,13 +297,13 @@ internal fun OptionsScreen(
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Опции", style = MaterialTheme.typography.headlineSmall, color = palette.inkPrimary)
             Text(
-                "Оформление, напоминания, резервные копии и обновления.",
+                "Интерфейс, напоминания, резервные копии и обновления.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = palette.inkSecondary
             )
         }
 
-        OptionSection(title = "Оформление", palette = palette) {
+        OptionSection(title = "Интерфейс", palette = palette) {
             OptionRow(
                 palette = palette,
                 icon = Icons.Outlined.Palette,
@@ -384,15 +384,15 @@ internal fun OptionsScreen(
             OptionRow(
                 palette = palette,
                 icon = Icons.Outlined.FileUpload,
-                title = "Создать резервную копию",
-                subtitle = "Подписки, логотипы и настройки",
+                title = "Экспорт подписок",
+                subtitle = "Сохранить подписки, логотипы и настройки в файл",
                 onClick = { export.launch("recuro-backup.recuro") }
             )
             OptionRow(
                 palette = palette,
                 icon = Icons.Outlined.FileDownload,
-                title = "Восстановить из копии",
-                subtitle = "Заменить текущие данные из файла",
+                title = "Импорт подписок",
+                subtitle = "Заменить текущие данные резервной копией из файла",
                 onClick = { restore.launch(arrayOf("*/*")) }
             )
         }

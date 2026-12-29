@@ -60,8 +60,8 @@ fun approxRub(s: Sub): Double = s.amount * curOf(s.currency).rubRate
 
 enum class AlertSound(val code: String, val label: String, val channelId: String) {
     SYSTEM("system", "Системный звук", "subs_system"),
-    PAY("pay", "Оплата!", "subs_pay"),
-    RECURO_SOUND("recuro_sound", "recuro Sound", "subs_recuro_sound");
+    PAY("pay", "Девушка", "subs_pay"),
+    RECURO_SOUND("recuro_sound", "Альтернатива", "subs_recuro_sound");
 
     companion object {
         fun fromCode(code: String?): AlertSound =
