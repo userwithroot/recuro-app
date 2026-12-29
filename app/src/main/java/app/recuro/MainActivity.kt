@@ -75,6 +75,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -129,36 +131,15 @@ private fun daysLeft(d: LocalDate): Long = ChronoUnit.DAYS.between(LocalDate.now
 
 @Composable
 private fun GlassBackdrop(palette: RecuroPalette, content: @Composable () -> Unit) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(palette.canvas)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(340.dp)
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(palette.glowPrimary, Color.Transparent),
-                        center = androidx.compose.ui.geometry.Offset(220f, 90f),
-                        radius = 780f
-                    )
-                )
-        )
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .size(320.dp)
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(palette.glowSecondary, Color.Transparent),
-                        radius = 620f
-                    )
-                )
-        )
-        content()
-    }
+    Box(Modifier.fillMaxSize().background(palette.canvas).drawWithCache {
+        val radius = size.width.coerceAtLeast(size.height * 0.6f)
+        val top = Brush.radialGradient(listOf(palette.glowPrimary, Color.Transparent),
+            center = Offset(size.width * 0.18f, size.height * 0.04f), radius = radius)
+        val bottom = Brush.radialGradient(listOf(palette.glowSecondary, Color.Transparent),
+            center = Offset(size.width * 0.94f, size.height * 0.94f), radius = radius)
+        onDrawBehind { drawRect(top); drawRect(bottom) }
+    }) { content() }
+
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -474,7 +455,7 @@ private fun NavPill(
     val fg by animateColorAsState(if (selected) palette.onAccent else palette.inkSecondary, recuroMotion(), label = "nav_foreground")
     val isSelected = selected
 
-    Row(
+    Column(
         modifier = modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(RecuroDesign.Control)
@@ -484,13 +465,13 @@ private fun NavPill(
                 if (diagnosticDescription != null) stateDescription = diagnosticDescription
             }
             .clickable(interactionSource = interaction, indication = null, role = Role.Tab, onClick = onClick)
-            .defaultMinSize(minHeight = RecuroDesign.Touch)
-            .padding(vertical = 8.dp, horizontal = 6.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
+            .defaultMinSize(minHeight = 52.dp)
+            .padding(vertical = 5.dp, horizontal = 4.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = iconTint ?: fg)
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.height(2.dp))
         Text(
             label,
             style = MaterialTheme.typography.labelMedium,
@@ -1085,17 +1066,6 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
             dismissButton = { RecuroDialogAction("Отмена", palette, { if (!loading) showLink = false }, primary = false, enabled = !loading) }
         )
 
-    val dateState = key(dateSession) {
-        val year = LocalDate.ofEpochDay(day).year
-        rememberDatePickerState(initialSelectedDateMillis = day * 86_400_000L,
-            yearRange = minOf(1900, year)..maxOf(2100, year))
-    }
-    RecuroDialog("Дата оплаты", palette, { showDate = false }, visible = showDate, wide = true,
-        confirmButton = { RecuroDialogAction("Готово", palette, {
-            dateState.selectedDateMillis?.let { day = it / 86_400_000L }; showDate = false
-        }, enabled = dateState.selectedDateMillis != null) },
-        dismissButton = { RecuroDialogAction("Отмена", palette, { showDate = false }, primary = false) }) {
-        DatePicker(dateState, title = null, colors = DatePickerDefaults.colors(containerColor = palette.modal))
-    }
+    key(dateSession) { RecuroDateDialog(day, palette, showDate, { day = it; showDate = false }, { showDate = false }) }
     key(timeSession) { TimeDialog(min, palette, { min = it; showTime = false }, visible = showTime) { showTime = false } }
 }

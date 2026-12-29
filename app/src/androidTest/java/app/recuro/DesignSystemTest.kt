@@ -24,6 +24,11 @@ class DesignSystemTest {
 
     private fun capture(name: String) {
         compose.waitForIdle()
+        // Compose idleness excludes the OS compositor and secondary popup/dialog windows.
+        instrumentation.waitForIdleSync()
+        Thread.sleep(420)
+        compose.waitForIdle()
+        instrumentation.waitForIdleSync()
         val dir = File(ctx.getExternalFilesDir(null), "design-preview").apply { mkdirs() }
         val bitmap = instrumentation.uiAutomation.takeScreenshot() ?: error("Screenshot failed")
         File(dir, "$name.png").outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
@@ -34,7 +39,9 @@ class DesignSystemTest {
         Prefs.setAgreementAccepted(ctx, true)
         Prefs.setThemeMode(ctx, ThemeMode.DARK)
         Prefs.setSortMode(ctx, SortMode.SOON)
-        Store.save(ctx, listOf(Sub(411, "Музыка", 199.0, LocalDate.now().plusDays(12).toEpochDay(), null),
+        val startDate = LocalDate.now().plusDays(12)
+        val changedDate = if (startDate.dayOfMonth == startDate.lengthOfMonth()) startDate.minusDays(1) else startDate.plusDays(1)
+        Store.save(ctx, listOf(Sub(411, "Музыка", 199.0, startDate.toEpochDay(), null),
             Sub(412, "Видео", 299.0, LocalDate.now().plusDays(20).toEpochDay(), null, active = false)))
         ActivityScenario.launch(MainActivity::class.java).use {
             compose.onNodeWithText("Музыка").assertExists()
@@ -56,8 +63,10 @@ class DesignSystemTest {
             compose.onNodeWithText("Отмена").performClick()
             compose.onNodeWithTag("date_button").performScrollTo().performClick()
             compose.onNodeWithText("Дата оплаты").assertExists()
+            listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс").forEach { day -> compose.onNodeWithText(day).assertIsDisplayed() }
             capture("06-date-picker")
-            compose.onNodeWithText("Отмена").performClick()
+            compose.onNodeWithTag("date_cell_${changedDate.toEpochDay()}").performScrollTo().performClick()
+            compose.onNodeWithText("Готово").performClick()
             compose.onNodeWithTag("time_button").performScrollTo().performClick()
             compose.onNodeWithText("Время напоминания").assertExists()
             capture("07-time-picker")
@@ -68,7 +77,7 @@ class DesignSystemTest {
             compose.onNodeWithText("Также напоминать за сутки до даты").assertExists()
             capture("08-switches")
             compose.onNodeWithText("Сохранить").performScrollTo().performClick()
-            compose.waitUntil(5_000) { Store.load(ctx).any { it.id == 411 && it.remindDayBefore } }
+            compose.waitUntil(5_000) { Store.load(ctx).any { it.id == 411 && it.remindDayBefore && it.remindDay == changedDate.toEpochDay() } }
             compose.onNodeWithText("Опции").performClick()
             compose.onNodeWithText("Время по умолчанию").assertDoesNotExist()
             compose.onNodeWithText("Тестовое уведомление").assertExists()
@@ -89,6 +98,15 @@ class DesignSystemTest {
             compose.onNodeWithText("Закрыть").performClick()
             compose.onNodeWithText("Список").performClick()
             capture("14-light-list")
+            compose.onNodeWithText("Музыка").performClick()
+            capture("15-light-form")
+            compose.onNodeWithText("₽ RUB").performScrollTo().performClick()
+            compose.onNodeWithText("€  EUR · Евро").assertExists()
+            capture("16-light-currency")
+            compose.onNodeWithText("€  EUR · Евро").performClick()
+            compose.onNodeWithTag("date_button").performScrollTo().performClick()
+            capture("17-light-date")
+            compose.onNodeWithText("Отмена").performClick()
         }
         Prefs.setThemeMode(ctx, ThemeMode.DARK)
     }
