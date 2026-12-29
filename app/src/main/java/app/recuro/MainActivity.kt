@@ -58,6 +58,7 @@ import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -151,9 +152,11 @@ fun App() {
     val palette = rememberRecuroPalette(themeMode)
     var agreementAccepted by remember { mutableStateOf(Prefs.agreementAccepted(ctx)) }
 
-    var tab by remember { mutableStateOf(0) }
-    var editing by remember { mutableStateOf<Sub?>(null) }
-    var formKey by remember { mutableStateOf(0) }
+    var tab by rememberSaveable { mutableStateOf(0) }
+    // Save only the subscription ID; the current record is loaded from Store.
+    var editingId by rememberSaveable { mutableStateOf<Int?>(null) }
+    val editing = subs.firstOrNull { it.id == editingId }
+    var formKey by rememberSaveable { mutableStateOf(0) }
     var update by remember { mutableStateOf<Update?>(null) }
     var updateDialog by remember { mutableStateOf(false) }
     var sortMode by remember { mutableStateOf(Prefs.sortMode(ctx)) }
@@ -194,7 +197,7 @@ fun App() {
         Reminder.reconcile(ctx)
         return true
     }
-    fun go(t: Int) { tab = t; editing = null; formKey++ }
+    fun go(t: Int) { tab = t; editingId = null; formKey++ }
 
     BackHandler(enabled = tab != 0) { go(0) }
 
@@ -342,7 +345,7 @@ fun App() {
                 label = "tab_transition"
             ) { currentTab ->
                 when (currentTab) {
-                    0 -> ListScreen(subs, palette, sortMode, { sortMode = it; Prefs.setSortMode(ctx, it) }) { editing = it; formKey++; tab = 1 }
+                    0 -> ListScreen(subs, palette, sortMode, { sortMode = it; Prefs.setSortMode(ctx, it) }) { editingId = it.id; formKey++; tab = 1 }
                     1 -> key(formKey) {
                         FormScreen(
                             init = editing,
@@ -486,7 +489,7 @@ fun ListScreen(
     val primary = order.firstOrNull() ?: "RUB"
     val perMonth = monthly[primary] ?: 0.0
     val others = order.drop(1).joinToString(" · ") { money(monthly[it] ?: 0.0, it) }
-    var showInactive by remember { mutableStateOf(false) }
+    var showInactive by rememberSaveable { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
 
     Column(
@@ -786,23 +789,23 @@ private fun LogoChoice(palette: RecuroPalette, icon: androidx.compose.ui.graphic
 fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (Sub) -> Unit, onDelete: (() -> Unit)?) {
     val ctx = LocalContext.current
     val scroll = rememberScrollState()
-    var name by remember { mutableStateOf(init?.name ?: "") }
-    var amount by remember {
+    var name by rememberSaveable { mutableStateOf(init?.name ?: "") }
+    var amount by rememberSaveable {
         mutableStateOf(init?.amount?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() } ?: "")
     }
-    var day by remember { mutableStateOf(init?.remindDay ?: LocalDate.now().plusDays(1).toEpochDay()) }
-    var min by remember { mutableStateOf(init?.remindMin ?: Prefs.defaultMin(ctx)) }
-    var period by remember { mutableStateOf(init?.period ?: "M") }
-    var logo by remember { mutableStateOf(init?.logo) }
-    var showDate by remember { mutableStateOf(false) }
-    var showTime by remember { mutableStateOf(false) }
-    var currency by remember { mutableStateOf(init?.currency ?: "RUB") }
-    var active by remember { mutableStateOf(init?.active ?: true) }
-    var showCur by remember { mutableStateOf(false) }
-    var showLogoMenu by remember { mutableStateOf(false) }
-    var showLink by remember { mutableStateOf(false) }
-    var link by remember { mutableStateOf("") }
-    var linkError by remember { mutableStateOf<String?>(null) }
+    var day by rememberSaveable { mutableStateOf(init?.remindDay ?: LocalDate.now().plusDays(1).toEpochDay()) }
+    var min by rememberSaveable { mutableStateOf(init?.remindMin ?: Prefs.defaultMin(ctx)) }
+    var period by rememberSaveable { mutableStateOf(init?.period ?: "M") }
+    var logo by rememberSaveable { mutableStateOf(init?.logo) }
+    var showDate by rememberSaveable { mutableStateOf(false) }
+    var showTime by rememberSaveable { mutableStateOf(false) }
+    var currency by rememberSaveable { mutableStateOf(init?.currency ?: "RUB") }
+    var active by rememberSaveable { mutableStateOf(init?.active ?: true) }
+    var showCur by rememberSaveable { mutableStateOf(false) }
+    var showLogoMenu by rememberSaveable { mutableStateOf(false) }
+    var showLink by rememberSaveable { mutableStateOf(false) }
+    var link by rememberSaveable { mutableStateOf("") }
+    var linkError by rememberSaveable { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current

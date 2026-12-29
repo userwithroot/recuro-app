@@ -352,10 +352,9 @@ fun OptionsScreen(
                     unrestricted -> "Без ограничений батареи"
                     else -> "Оптимизация батареи включена"
                 },
-                valueColor = if (restricted) palette.danger else palette.inkSecondary,
+                valueColor = if (restricted) palette.danger else palette.positive,
                 onClick = { ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}"))) }
             )
-            Text("На Samsung для стабильной доставки исключите Recuro из списка спящих приложений, если уведомления запаздывают. Android не гарантирует доставку при принудительном ограничении фоновой работы.", style = MaterialTheme.typography.bodySmall, color = palette.inkSecondary)
             OptionRow(
                 palette = palette,
                 icon = Icons.Outlined.Notifications,
