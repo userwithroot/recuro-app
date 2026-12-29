@@ -16,6 +16,7 @@ instrument() {
 instrument app.recuro.CoreTest
 instrument app.recuro.RotationTest
 instrument app.recuro.ReminderAccessStatusTest
+instrument app.recuro.CurrencyMenuTest
 instrument app.recuro.UpdateCleanupTest
 # The instrumentation prepares coincident real payment and day-before reminders. Then finish the test process and force normal Android Doze.
 instrument app.recuro.BackgroundAlarmTest
