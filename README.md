@@ -1,4 +1,4 @@
-<h1><img src="docs/recuro-icon.svg" width="48" height="48" alt="" align="middle"> Recuro</h1>
+<h1><picture><source media="(prefers-color-scheme: dark)" srcset="docs/recuro-icon.png"><img src="docs/recuro-icon-light.png" width="48" height="48" alt="" align="middle"></picture> recuro</h1>
 
 Бесплатное приложение для Android, которое помогает следить за подписками и вовремя помнить об оплате.
 
