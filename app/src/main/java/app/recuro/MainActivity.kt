@@ -24,6 +24,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
@@ -109,7 +111,7 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
         }
-        setContent { App() }
+        setContent { App(window) }
     }
 
     override fun onResume() {
@@ -161,11 +163,19 @@ private fun GlassBackdrop(palette: RecuroPalette, content: @Composable () -> Uni
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun App() {
+fun App(window: android.view.Window? = null) {
     val ctx = LocalContext.current
     val subs = remember { mutableStateListOf<Sub>().apply { addAll(Store.load(ctx)) } }
     var themeMode by remember { mutableStateOf(Prefs.themeMode(ctx)) }
     val palette = rememberRecuroPalette(themeMode)
+    SideEffect {
+        window?.let { window ->
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightStatusBars = !palette.isDark
+                isAppearanceLightNavigationBars = !palette.isDark
+            }
+        }
+    }
     var agreementAccepted by remember { mutableStateOf(Prefs.agreementAccepted(ctx)) }
 
     var tab by rememberSaveable { mutableStateOf(0) }
@@ -248,31 +258,30 @@ fun App() {
     BackHandler(enabled = tab != 0) { go(0) }
 
     RecuroTheme(mode = themeMode) {
-        if (!agreementAccepted) {
-            UserAgreementDialog(
+        UserAgreementDialog(
                 palette = palette,
                 showAcceptButton = true,
                 onAccept = {
                     Prefs.setAgreementAccepted(ctx, true)
                     agreementAccepted = true
                 },
+                visible = !agreementAccepted,
                 onDismiss = {}
             )
-        }
 
-        if (updateDialog) {
-            update?.let { u ->
+        update?.let { u ->
                 RecuroDialog(
                     title = "Доступно обновление",
                     palette = palette,
                     onDismiss = { updateDialog = false },
+                    visible = updateDialog && agreementAccepted,
                     confirmButton = {
                         TextButton(onClick = {
                             if (runCatching { UpdateDownloader.enqueue(ctx, u.version, u.url) }.isSuccess) {
                                 updateDialog = false
                                 android.widget.Toast.makeText(ctx, "Загрузка началась", android.widget.Toast.LENGTH_SHORT).show()
                             } else android.widget.Toast.makeText(ctx, "Не удалось начать загрузку", android.widget.Toast.LENGTH_LONG).show()
-                        }) { Text("Загрузить", color = palette.inkPrimary, fontWeight = FontWeight.SemiBold) }
+                        }) { Text("Загрузить", color = palette.accent, fontWeight = FontWeight.SemiBold) }
                     },
                     dismissButton = {
                         TextButton(onClick = { updateDialog = false }) {
@@ -286,9 +295,9 @@ fun App() {
                         color = palette.inkSecondary
                     )
                 }
-            }
         }
 
+        GlassBackdrop(palette) {
         Scaffold(
             containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets.safeDrawing,
@@ -300,20 +309,8 @@ fun App() {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(palette.surfaceContainer)
-                                    .border(1.dp, palette.hairline, RoundedCornerShape(9.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Image(
-                                    painter = painterResource(R.drawable.logo_mark),
-                                    contentDescription = "Recuro",
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
+                            Image(painter = painterResource(R.drawable.logo_mark),
+                                contentDescription = null, modifier = Modifier.size(32.dp))
                             Text("recuro", fontWeight = FontWeight.SemiBold, color = palette.inkPrimary)
                         }
                     },
@@ -333,7 +330,7 @@ fun App() {
                 ) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(24.dp),
+                        shape = RecuroDesign.Panel,
                         color = palette.surfaceHigh,
                         border = BorderStroke(1.dp, glassBorderBrush(palette))
                     ) {
@@ -371,7 +368,6 @@ fun App() {
                 }
             }
         ) { pad ->
-            GlassBackdrop(palette) {
             AnimatedContent(
                 targetState = tab,
                 modifier = Modifier
@@ -380,12 +376,12 @@ fun App() {
                 transitionSpec = {
                     val forward = targetState > initialState
                     (slideInHorizontally(
-                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.88f),
+                        animationSpec = recuroMotion(),
                         initialOffsetX = { if (forward) it / 8 else -it / 8 }
-                    ) + fadeIn(tween(180))) togetherWith (slideOutHorizontally(
-                        animationSpec = tween(160),
+                    ) + fadeIn(recuroMotion())) togetherWith (slideOutHorizontally(
+                        animationSpec = recuroMotion(),
                         targetOffsetX = { if (forward) -it / 10 else it / 10 }
-                    ) + fadeOut(tween(140)))
+                    ) + fadeOut(recuroMotion()))
                 },
                 label = "tab_transition"
             ) { currentTab ->
@@ -450,8 +446,8 @@ internal fun OptionsNavPill(
     icon = if (access.hasWarning) Icons.Outlined.ErrorOutline else Icons.Outlined.Tune,
     modifier = modifier,
     // Preserve contrast against the selected pill in either theme.
-    iconTint = if (!access.hasWarning) null else if (palette.isDark != selected)
-        Color(0xFFFFAA59) else Color(0xFFB74D00),
+    iconTint = if (!access.hasWarning) null else if (!selected)
+        palette.warning else palette.warningOnAccent,
     diagnosticDescription = access.description,
     onClick = onClick
 )
@@ -471,24 +467,25 @@ private fun NavPill(
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.95f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        animationSpec = recuroMotion(RecuroDesign.PressMillis),
         label = "nav_scale"
     )
-    val bg = if (selected) palette.inkPrimary else Color.Transparent
-    val fg = if (selected) palette.canvas else palette.inkSecondary
+    val bg by animateColorAsState(if (selected) palette.accent else Color.Transparent, recuroMotion(), label = "nav_background")
+    val fg by animateColorAsState(if (selected) palette.onAccent else palette.inkSecondary, recuroMotion(), label = "nav_foreground")
     val isSelected = selected
 
     Row(
         modifier = modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RecuroDesign.Control)
             .background(bg)
             .semantics {
                 this.selected = isSelected
                 if (diagnosticDescription != null) stateDescription = diagnosticDescription
             }
             .clickable(interactionSource = interaction, indication = null, role = Role.Tab, onClick = onClick)
-            .padding(vertical = 10.dp, horizontal = 8.dp),
+            .defaultMinSize(minHeight = RecuroDesign.Touch)
+            .padding(vertical = 8.dp, horizontal = 6.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -505,40 +502,16 @@ private fun NavPill(
 }
 
 @Composable
-private fun SlotMachineMoney(
+private fun AnimatedMoney(
     target: Double,
     currency: String,
     style: androidx.compose.ui.text.TextStyle,
     color: Color
 ) {
-    val targetText = remember(target, currency) { money(target, currency) }
-    val progress = remember { androidx.compose.animation.core.Animatable(0f) }
-    LaunchedEffect(targetText) {
-        progress.snapTo(0f)
-        progress.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = 1000, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-        )
-    }
-    val displayText = if (progress.value >= 0.99f) {
-        targetText
-    } else {
-        val currentVal = target * progress.value
-        val formatted = money(currentVal, currency)
-        val p = progress.value
-        buildString {
-            formatted.forEachIndexed { idx, ch ->
-                if (ch.isDigit() && p < 0.92f) {
-                    val spin = ((p * 28f).toInt() + idx * 3 + ch.digitToInt()) % 10
-                    val settle = (idx.toFloat() / formatted.length.coerceAtLeast(1)) * 0.65f + 0.25f
-                    if (p >= settle) append(ch) else append(spin)
-                } else {
-                    append(ch)
-                }
-            }
-        }
-    }
-    Text(displayText, style = style, color = color)
+    AnimatedContent(targetState = money(target, currency),
+        transitionSpec = { fadeIn(recuroMotion()) togetherWith fadeOut(recuroMotion()) },
+        label = "monthly_total") { amount -> Text(amount, style = style, color = color) }
+
 }
 
 @Composable
@@ -566,17 +539,19 @@ fun ListScreen(
     var showInactive by rememberSaveable { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp)
+    val listState = rememberLazyListState()
+    LazyColumn(state = listState,
+        modifier = Modifier.fillMaxSize().padding(horizontal = RecuroDesign.ScreenPadding).glassScrollbar(listState, palette),
+        contentPadding = PaddingValues(bottom = RecuroDesign.ScreenPadding),
+        verticalArrangement = Arrangement.spacedBy(RecuroDesign.Gap)
     ) {
+        item(key = "summary") {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 6.dp, bottom = 16.dp)
-                .animateContentSize(),
-            shape = RoundedCornerShape(24.dp),
+                .padding(top = 6.dp)
+                .animateContentSize(animationSpec = recuroMotion()),
+            shape = RecuroDesign.Panel,
             color = palette.surfaceContainer,
             border = BorderStroke(1.dp, glassBorderBrush(palette))
         ) {
@@ -587,7 +562,7 @@ fun ListScreen(
                     color = palette.inkSecondary
                 )
                 Spacer(Modifier.height(6.dp))
-                SlotMachineMoney(
+                AnimatedMoney(
                     target = perMonth,
                     currency = primary,
                     style = MaterialTheme.typography.headlineLarge,
@@ -619,6 +594,8 @@ fun ListScreen(
             }
         }
 
+        }
+        item(key = "list_header") {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -626,7 +603,7 @@ fun ListScreen(
         ) {
             Text("Мои подписки · ${active.size}", style = MaterialTheme.typography.titleLarge, color = palette.inkPrimary)
             Box {
-                TextButton(onClick = { sortMenu = true }) {
+                TextButton(onClick = { sortMenu = true }, modifier = Modifier.testTag("sort_menu_button"), shape = RecuroDesign.Control) {
                     Icon(
                         Icons.Outlined.SwapVert,
                         contentDescription = "Сортировка",
@@ -636,31 +613,19 @@ fun ListScreen(
                     Spacer(Modifier.width(6.dp))
                     Text(sortMode.label, style = MaterialTheme.typography.labelMedium, color = palette.inkSecondary)
                 }
-                DropdownMenu(
-                    expanded = sortMenu,
-                    onDismissRequest = { sortMenu = false },
-                    modifier = Modifier.background(palette.surfaceHigh)
-                ) {
+                RecuroMenu(sortMenu, palette, { sortMenu = false }) {
                     SortMode.entries.forEach { m ->
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    (if (m == sortMode) "✓ " else "") + m.label,
-                                    fontWeight = if (m == sortMode) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = palette.inkPrimary
-                                )
-                            },
-                            onClick = { onSortChange(m); sortMenu = false }
-                        )
+                        RecuroMenuItem((if (m == sortMode) "✓ " else "") + m.label,
+                            m == sortMode, sortMenu, palette) { onSortChange(m); sortMenu = false }
                     }
                 }
             }
         }
-        Spacer(Modifier.height(4.dp))
-
+        }
         if (subs.isEmpty()) {
+            item(key = "empty") {
             Box(
-                modifier = Modifier.fillMaxWidth().weight(1f),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -686,14 +651,8 @@ fun ListScreen(
                     )
                 }
             }
+            }
         } else {
-            val listState = rememberLazyListState()
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.weight(1f).glassScrollbar(listState, palette),
-                contentPadding = PaddingValues(bottom = 96.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
                 if (active.isEmpty()) {
                     item(key = "no_active") {
                         Text(
@@ -706,13 +665,8 @@ fun ListScreen(
                 items(sorted, key = { "a${it.id}" }) { s -> SubCard(s, palette, false) { onClick(s) } }
                 if (inactive.isNotEmpty()) {
                     item(key = "inactive_header") {
-                        Surface(
-                            onClick = { showInactive = !showInactive },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
-                            color = palette.surfaceLow,
-                            border = BorderStroke(1.dp, glassBorderBrush(palette))
-                        ) {
+                        RecuroClickableCard(palette = palette, onClick = { showInactive = !showInactive },
+                            modifier = Modifier.fillMaxWidth(), color = palette.surfaceLow) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -735,7 +689,6 @@ fun ListScreen(
                         items(inactive, key = { "i${it.id}" }) { s -> SubCard(s, palette, true) { onClick(s) } }
                     }
                 }
-            }
         }
     }
 }
@@ -744,26 +697,8 @@ fun ListScreen(
 private fun SubCard(s: Sub, palette: RecuroPalette, gray: Boolean, onClick: () -> Unit) {
     val date = nextDate(s)
     val days = daysLeft(date)
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.985f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "sub_scale"
-    )
-    // The clickable overload draws the ripple inside the Surface's rounded clip.
-    // An external clickable modifier draws its indication outside that clip.
-    Surface(
-        onClick = onClick,
-        modifier = Modifier
-            .fillMaxWidth()
-            .graphicsLayer { scaleX = scale; scaleY = scale },
-        interactionSource = interaction,
-        shape = RoundedCornerShape(20.dp),
-        color = palette.surfaceContainer,
-        border = BorderStroke(1.dp, glassBorderBrush(palette))
-    ) {
-        Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+    RecuroClickableCard(palette = palette, onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Logo(s.logo, 48, palette, gray)
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -826,9 +761,9 @@ fun Logo(name: String?, size: Int, palette: RecuroPalette = RecuroTokens.Dark, g
     Box(
         modifier = Modifier
             .size(size.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RecuroDesign.Control)
             .background(palette.surfaceHigh)
-            .border(1.dp, palette.hairline, RoundedCornerShape(14.dp)),
+            .border(1.dp, palette.hairline, RecuroDesign.Control),
         contentAlignment = Alignment.Center
     ) {
         if (bmp != null) {
@@ -851,9 +786,10 @@ private fun LogoChoice(palette: RecuroPalette, icon: androidx.compose.ui.graphic
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RecuroDesign.Control)
             .clickable(onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 12.dp),
+            .heightIn(min = RecuroDesign.Touch)
+            .padding(horizontal = 10.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(icon, contentDescription = null, tint = palette.inkPrimary)
@@ -877,6 +813,8 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
     var logo by rememberSaveable { mutableStateOf(init?.logo) }
     var showDate by rememberSaveable { mutableStateOf(false) }
     var showTime by rememberSaveable { mutableStateOf(false) }
+    var dateSession by rememberSaveable { mutableStateOf(0) }
+    var timeSession by rememberSaveable { mutableStateOf(0) }
     var currency by rememberSaveable { mutableStateOf(init?.currency ?: "RUB") }
     var active by rememberSaveable { mutableStateOf(init?.active ?: true) }
     var remindDayBefore by rememberSaveable { mutableStateOf(init?.remindDayBefore ?: false) }
@@ -892,22 +830,15 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
         if (uri != null) Store.saveLogo(ctx, uri)?.let { logo = it }
     }
 
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedContainerColor = palette.surfaceContainer,
-        unfocusedContainerColor = palette.surfaceContainer,
-        focusedBorderColor = palette.inkPrimary,
-        unfocusedBorderColor = palette.hairline,
-        focusedLabelColor = palette.inkPrimary,
-        unfocusedLabelColor = palette.inkSecondary,
-        cursorColor = palette.inkPrimary
-    )
+    val fieldColors = recuroFieldColors(palette)
 
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .glassScrollbar(scroll, palette)
             .verticalScroll(scroll)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .padding(horizontal = RecuroDesign.ScreenPadding, vertical = RecuroDesign.Gap),
+        verticalArrangement = Arrangement.spacedBy(RecuroDesign.Gap)
     ) {
         Text(
             if (init == null) "Новая подписка" else "Редактирование",
@@ -915,16 +846,9 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
             color = palette.inkPrimary
         )
 
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = palette.surfaceContainer,
-            border = BorderStroke(1.dp, glassBorderBrush(palette))
-        ) {
+        RecuroClickableCard(palette, { showLogoMenu = true }, Modifier.fillMaxWidth().testTag("service_logo")) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { showLogoMenu = true }
-                    .padding(16.dp),
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Logo(logo, 60, palette)
@@ -947,7 +871,7 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Название") },
             singleLine = true,
-            shape = RoundedCornerShape(16.dp),
+            shape = RecuroDesign.Control,
             colors = fieldColors
         )
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) {
@@ -958,14 +882,14 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
                 label = { Text("Стоимость") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                shape = RoundedCornerShape(16.dp),
+                shape = RecuroDesign.Control,
                 colors = fieldColors
             )
             Box(modifier = Modifier.padding(top = 8.dp)) {
                 OutlinedButton(
                     onClick = { showCur = true },
-                    modifier = Modifier.height(56.dp),
-                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.heightIn(min = 56.dp),
+                    shape = RecuroDesign.Control,
                     border = BorderStroke(1.dp, glassBorderBrush(palette)),
                     colors = ButtonDefaults.outlinedButtonColors(
                         containerColor = palette.surfaceContainer,
@@ -975,7 +899,7 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
                     Text("${curOf(currency).symbol} $currency")
                     val arrowRot by animateFloatAsState(
                         targetValue = if (showCur) 180f else 0f,
-                        animationSpec = tween(180),
+                        animationSpec = recuroMotion(),
                         label = "cur_arrow"
                     )
                     Icon(
@@ -994,34 +918,36 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
             }
         }
 
-        Row(modifier = Modifier.testTag("payment_date_time"), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(modifier = Modifier.fillMaxWidth().testTag("payment_date_time"), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton(
-                onClick = { showDate = true },
-                modifier = Modifier.weight(1.4f).height(48.dp),
-                shape = RoundedCornerShape(14.dp),
+                onClick = { dateSession++; showDate = true },
+                modifier = Modifier.weight(1.4f).heightIn(min = RecuroDesign.Touch).testTag("date_button"),
+                shape = RecuroDesign.Control,
+                contentPadding = PaddingValues(horizontal = 10.dp),
                 border = BorderStroke(1.dp, glassBorderBrush(palette)),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.inkPrimary)
-            ) { Text(dateText(LocalDate.ofEpochDay(day))) }
+                colors = ButtonDefaults.outlinedButtonColors(containerColor = palette.surfaceContainer, contentColor = palette.inkPrimary)
+            ) { Text(LocalDate.ofEpochDay(day).format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale("ru"))), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
             OutlinedButton(
-                onClick = { showTime = true },
-                modifier = Modifier.weight(1f).height(48.dp),
-                shape = RoundedCornerShape(14.dp),
+                onClick = { timeSession++; showTime = true },
+                modifier = Modifier.weight(1f).heightIn(min = RecuroDesign.Touch).testTag("time_button"),
+                shape = RecuroDesign.Control,
                 border = BorderStroke(1.dp, glassBorderBrush(palette)),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.inkPrimary)
+                colors = ButtonDefaults.outlinedButtonColors(containerColor = palette.surfaceContainer, contentColor = palette.inkPrimary)
             ) { Text(timeText(min)) }
         }
 
-        Row(modifier = Modifier.testTag("payment_period"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(modifier = Modifier.fillMaxWidth().testTag("payment_period"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
                 selected = period == "M",
                 onClick = { period = "M" },
-                label = { Text("Каждый месяц") },
-                shape = RoundedCornerShape(12.dp),
+                label = { Text("Каждый месяц", modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center) },
+                modifier = Modifier.weight(1f).heightIn(min = RecuroDesign.Touch),
+                shape = RecuroDesign.Control,
                 colors = FilterChipDefaults.filterChipColors(
                     containerColor = palette.surfaceContainer,
                     labelColor = palette.inkSecondary,
-                    selectedContainerColor = palette.inkPrimary,
-                    selectedLabelColor = palette.canvas
+                    selectedContainerColor = palette.accent,
+                    selectedLabelColor = palette.onAccent
                 ),
                 border = FilterChipDefaults.filterChipBorder(
                     enabled = true,
@@ -1032,13 +958,14 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
             FilterChip(
                 selected = period == "Y",
                 onClick = { period = "Y" },
-                label = { Text("Каждый год") },
-                shape = RoundedCornerShape(12.dp),
+                label = { Text("Каждый год", modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center) },
+                modifier = Modifier.weight(1f).heightIn(min = RecuroDesign.Touch),
+                shape = RecuroDesign.Control,
                 colors = FilterChipDefaults.filterChipColors(
                     containerColor = palette.surfaceContainer,
                     labelColor = palette.inkSecondary,
-                    selectedContainerColor = palette.inkPrimary,
-                    selectedLabelColor = palette.canvas
+                    selectedContainerColor = palette.accent,
+                    selectedLabelColor = palette.onAccent
                 ),
                 border = FilterChipDefaults.filterChipBorder(
                     enabled = true,
@@ -1048,59 +975,14 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
             )
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth().testTag("payment_early_reminder").toggleable(
-                value = remindDayBefore,
-                onValueChange = { remindDayBefore = it },
-                role = Role.Checkbox
-            ).padding(vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Checkbox(
-                checked = remindDayBefore,
-                onCheckedChange = null,
-                colors = CheckboxDefaults.colors(
-                    checkedColor = palette.inkPrimary,
-                    checkmarkColor = palette.canvas,
-                    uncheckedColor = palette.inkSecondary
-                )
-            )
-            Text("Также напоминать за сутки", color = palette.inkPrimary,
-                style = MaterialTheme.typography.bodyMedium)
-        }
+        RecuroToggleCard(title = "Также напоминать за сутки до даты", checked = remindDayBefore,
+            onCheckedChange = { remindDayBefore = it }, palette = palette,
+            modifier = Modifier.testTag("payment_early_reminder"))
 
         if (init != null) {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = palette.surfaceContainer,
-                border = BorderStroke(1.dp, glassBorderBrush(palette))
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Подписка активна", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = palette.inkPrimary)
-                        Text(
-                            if (active) "Напоминания включены" else "Скрыта из основного списка, без напоминаний",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = palette.inkSecondary
-                        )
-                    }
-                    Switch(
-                        checked = active,
-                        onCheckedChange = { active = it },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = palette.canvas,
-                            checkedTrackColor = palette.inkPrimary,
-                            uncheckedThumbColor = palette.inkSecondary,
-                            uncheckedTrackColor = palette.surfaceHigh,
-                            uncheckedBorderColor = palette.hairline
-                        )
-                    )
-                }
-            }
+            RecuroToggleCard(title = "Подписка активна",
+                subtitle = if (active) "Напоминания включены" else "Скрыта из основного списка, без напоминаний",
+                checked = active, onCheckedChange = { active = it }, palette = palette)
         }
 
         Spacer(Modifier.height(4.dp))
@@ -1122,11 +1004,11 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
                 )
             },
             enabled = name.isNotBlank() && amount.replace(',', '.').toDoubleOrNull()?.let { it.isFinite() && it > 0.0 } == true,
-            modifier = Modifier.fillMaxWidth().height(52.dp),
-            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            shape = RecuroDesign.Control,
             colors = ButtonDefaults.buttonColors(
-                containerColor = palette.inkPrimary,
-                contentColor = palette.canvas,
+                containerColor = palette.accent,
+                contentColor = palette.onAccent,
                 disabledContainerColor = palette.surfaceHigh,
                 disabledContentColor = palette.inkSecondary
             )
@@ -1136,14 +1018,14 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
             TextButton(
                 onClick = onDelete,
                 modifier = Modifier.fillMaxWidth(),
+                shape = RecuroDesign.Control,
                 colors = ButtonDefaults.textButtonColors(contentColor = palette.danger)
             ) { Text("Удалить подписку") }
         }
         Spacer(Modifier.height(12.dp))
     }
 
-    if (showLogoMenu) {
-        RecuroDialog(title = "Логотип сервиса", palette = palette, onDismiss = { showLogoMenu = false }) {
+    RecuroDialog(title = "Логотип сервиса", palette = palette, onDismiss = { showLogoMenu = false }, visible = showLogoMenu) {
             LogoChoice(palette, Icons.Outlined.PhotoLibrary, "Выбрать из галереи") {
                 showLogoMenu = false
                 pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -1156,16 +1038,10 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
                     logo = null; showLogoMenu = false
                 }
             }
-        }
     }
-    if (showLink) {
-        AlertDialog(
-            onDismissRequest = { if (!loading) showLink = false },
-            containerColor = palette.surfaceHigh,
-            tonalElevation = 0.dp,
-            shape = RoundedCornerShape(24.dp),
-            title = { Text("Логотип по ссылке", style = MaterialTheme.typography.titleLarge, color = palette.inkPrimary) },
-            text = {
+    RecuroDialog(title = "Логотип по ссылке", palette = palette, onDismiss = { if (!loading) showLink = false },
+            visible = showLink, dismissible = !loading,
+            content = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = link,
@@ -1174,7 +1050,7 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
                         label = { Text("Ссылка на изображение") },
                         singleLine = true,
                         enabled = !loading,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RecuroDesign.Control,
                         colors = fieldColors
                     )
                     TextButton(onClick = {
@@ -1182,18 +1058,16 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
                     }) {
                         Icon(Icons.Outlined.ContentPaste, contentDescription = null, modifier = Modifier.size(18.dp), tint = palette.inkPrimary)
                         Spacer(Modifier.width(8.dp))
-                        Text("Вставить из буфера", color = palette.inkPrimary)
+                        Text("Вставить из буфера", color = palette.accent)
                     }
                     linkError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = palette.danger) }
                     if (loading) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = palette.inkPrimary)
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = palette.accent)
                     }
                 }
             },
             confirmButton = {
-                TextButton(
-                    enabled = link.isNotBlank() && !loading,
-                    onClick = {
+                RecuroDialogAction("Загрузить", palette, enabled = link.isNotBlank() && !loading, onClick = {
                         loading = true
                         linkError = null
                         scope.launch {
@@ -1206,29 +1080,22 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
                             }
                         }
                     }
-                ) { Text("Загрузить", color = palette.inkPrimary) }
+                )
             },
-            dismissButton = {
-                TextButton(onClick = { if (!loading) showLink = false }) { Text("Отмена", color = palette.inkSecondary) }
-            }
+            dismissButton = { RecuroDialogAction("Отмена", palette, { if (!loading) showLink = false }, primary = false, enabled = !loading) }
         )
-    }
 
-    if (showDate) {
-        val st = rememberDatePickerState(initialSelectedDateMillis = day * 86_400_000L)
-        DatePickerDialog(
-            onDismissRequest = { showDate = false },
-            colors = DatePickerDefaults.colors(containerColor = palette.surfaceHigh),
-            shape = RoundedCornerShape(24.dp),
-            confirmButton = {
-                TextButton(onClick = { st.selectedDateMillis?.let { day = it / 86_400_000L }; showDate = false }) {
-                    Text("Готово", color = palette.inkPrimary)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDate = false }) { Text("Отмена", color = palette.inkSecondary) }
-            }
-        ) { DatePicker(st) }
+    val dateState = key(dateSession) {
+        val year = LocalDate.ofEpochDay(day).year
+        rememberDatePickerState(initialSelectedDateMillis = day * 86_400_000L,
+            yearRange = minOf(1900, year)..maxOf(2100, year))
     }
-    if (showTime) TimeDialog(min, palette, { min = it; showTime = false }) { showTime = false }
+    RecuroDialog("Дата оплаты", palette, { showDate = false }, visible = showDate, wide = true,
+        confirmButton = { RecuroDialogAction("Готово", palette, {
+            dateState.selectedDateMillis?.let { day = it / 86_400_000L }; showDate = false
+        }, enabled = dateState.selectedDateMillis != null) },
+        dismissButton = { RecuroDialogAction("Отмена", palette, { showDate = false }, primary = false) }) {
+        DatePicker(dateState, title = null, colors = DatePickerDefaults.colors(containerColor = palette.modal))
+    }
+    key(timeSession) { TimeDialog(min, palette, { min = it; showTime = false }, visible = showTime) { showTime = false } }
 }

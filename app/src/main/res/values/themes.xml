@@ -1,11 +1,12 @@
 <resources>
     <style name="Theme.Recuro" parent="android:Theme.DeviceDefault.NoActionBar">
         <item name="android:windowBackground">@color/bg</item>
+        <item name="android:colorAccent">@color/ic_bg_lilac</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:enforceNavigationBarContrast">false</item>
         <item name="android:enforceStatusBarContrast">false</item>
     </style>
-    <color name="ic_bg">#111318</color>
-    <color name="bg">#111318</color>
+    <color name="ic_bg">#101019</color>
+    <color name="bg">#101019</color>
 </resources>

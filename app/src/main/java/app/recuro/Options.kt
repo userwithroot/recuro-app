@@ -12,6 +12,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
@@ -32,6 +35,7 @@ import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.BatteryStd
 import androidx.compose.material.icons.outlined.MusicNote
@@ -46,6 +50,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -82,100 +92,90 @@ private val PRIVACY_TEXT = listOf(
 
 @Composable
 fun LegalDialog(
-    title: String,
-    paragraphs: List<String>,
-    palette: RecuroPalette,
-    showAcceptButton: Boolean,
-    onAccept: () -> Unit,
-    onDismiss: () -> Unit
+    title: String, paragraphs: List<String>, palette: RecuroPalette,
+    showAcceptButton: Boolean, onAccept: () -> Unit, onDismiss: () -> Unit,
+    visible: Boolean = true
 ) {
-    AlertDialog(
-        onDismissRequest = { if (!showAcceptButton) onDismiss() },
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-        containerColor = palette.surfaceHigh,
-        tonalElevation = 0.dp,
-        shape = RoundedCornerShape(24.dp),
-        title = { Text(title, style = MaterialTheme.typography.titleLarge, color = palette.inkPrimary) },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth(0.9f)
-                    .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                paragraphs.forEachIndexed { i, p ->
-                    if (i == 0) {
-                        Text(p, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = palette.inkPrimary)
-                    } else {
-                        Text(p, style = MaterialTheme.typography.bodySmall, color = palette.inkSecondary)
-                    }
-                }
-            }
-        },
+    RecuroDialog(title, palette, onDismiss, visible = visible, dismissible = !showAcceptButton,
         confirmButton = {
-            if (showAcceptButton) {
-                Button(
-                    onClick = onAccept,
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.inkPrimary, contentColor = palette.canvas)
-                ) { Text("Принять", fontWeight = FontWeight.SemiBold) }
-            } else {
-                TextButton(onClick = onDismiss) { Text("Закрыть", color = palette.inkPrimary) }
-            }
+            if (showAcceptButton) Button(onClick = onAccept, shape = RecuroDesign.Control,
+                colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent)) {
+                Text("Принять", fontWeight = FontWeight.SemiBold)
+            } else RecuroDialogAction("Закрыть", palette, onDismiss)
+        }) {
+        paragraphs.forEachIndexed { i, p ->
+            Text(p, style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (i == 0) FontWeight.Medium else FontWeight.Normal,
+                color = if (i == 0) palette.inkPrimary else palette.inkSecondary)
         }
-    )
+    }
 }
 
 @Composable
-fun UserAgreementDialog(palette: RecuroPalette, showAcceptButton: Boolean, onAccept: () -> Unit, onDismiss: () -> Unit) {
-    LegalDialog("Пользовательское соглашение", AGREEMENT_TEXT, palette, showAcceptButton, onAccept, onDismiss)
+fun UserAgreementDialog(palette: RecuroPalette, showAcceptButton: Boolean, onAccept: () -> Unit,
+    visible: Boolean = true, onDismiss: () -> Unit) {
+    LegalDialog("Пользовательское соглашение", AGREEMENT_TEXT, palette, showAcceptButton, onAccept, onDismiss, visible)
 }
 
 @Composable
-fun PrivacyPolicyDialog(palette: RecuroPalette, onDismiss: () -> Unit) {
-    LegalDialog("Политика конфиденциальности", PRIVACY_TEXT, palette, false, {}, onDismiss)
+fun PrivacyPolicyDialog(palette: RecuroPalette, visible: Boolean = true, onDismiss: () -> Unit) {
+    LegalDialog("Политика конфиденциальности", PRIVACY_TEXT, palette, false, {}, onDismiss, visible)
 }
 
+@Composable
+fun RecuroDialogAction(label: String, palette: RecuroPalette, onClick: () -> Unit, primary: Boolean = true, enabled: Boolean = true) {
+    TextButton(onClick = onClick, enabled = enabled, shape = RecuroDesign.Control,
+        colors = ButtonDefaults.textButtonColors(contentColor = if (primary) palette.accent else palette.inkSecondary,
+            disabledContentColor = palette.inkSecondary.copy(alpha = 0.5f))) {
+        Text(label, fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Normal)
+    }
+}
+
+/** A single opaque, rounded and scrollable modal; keep its window alive during both motion phases. */
 @Composable
 fun RecuroDialog(
     title: String,
     palette: RecuroPalette,
     onDismiss: () -> Unit,
-    confirmButton: @Composable () -> Unit = {
-        TextButton(onClick = onDismiss) { Text("Закрыть", color = palette.inkSecondary) }
-    },
+    visible: Boolean = true,
+    dismissible: Boolean = true,
+    wide: Boolean = false,
+    confirmButton: @Composable () -> Unit = { RecuroDialogAction("Закрыть", palette, onDismiss) },
     dismissButton: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    androidx.compose.ui.window.Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth(0.84f)
-                .widthIn(max = 340.dp),
-            shape = RoundedCornerShape(24.dp),
-            color = palette.surfaceHigh,
-            border = BorderStroke(1.dp, glassBorderBrush(palette)),
-            tonalElevation = 0.dp
-        ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = palette.inkPrimary)
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp), content = content)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (dismissButton != null) {
-                        dismissButton()
-                        Spacer(Modifier.width(6.dp))
+    val visibility = remember { MutableTransitionState(false) }
+    visibility.targetState = visible
+    @Suppress("DEPRECATION")
+    val transition = updateTransition(visibility, label = "dialog_transition")
+    val alpha by transition.animateFloat(transitionSpec = { recuroMotion() }, label = "dialog_alpha") { if (it) 1f else 0f }
+    val scale by transition.animateFloat(transitionSpec = { recuroMotion() }, label = "dialog_scale") { if (it) 1f else 0.96f }
+    if (visibility.currentState || visibility.targetState || !visibility.isIdle) {
+        val maxHeight = (LocalConfiguration.current.screenHeightDp.dp - 32.dp).coerceAtLeast(160.dp)
+        androidx.compose.ui.window.Dialog(onDismissRequest = { if (visible && dismissible) onDismiss() },
+            properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = dismissible,
+                dismissOnClickOutside = dismissible)) {
+            Surface(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                .widthIn(max = if (wide) 420.dp else 360.dp).fillMaxWidth().heightIn(max = maxHeight)
+                .graphicsLayer { this.alpha = alpha; scaleX = scale; scaleY = scale }
+                .testTag("recuro_dialog")
+                .then(if (!visible) Modifier.pointerInput(Unit) {
+                    awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } }
+                } else Modifier),
+                shape = RecuroDesign.Panel, color = palette.modal,
+                border = BorderStroke(1.dp, glassBorderBrush(palette)), tonalElevation = 0.dp) {
+                Column(Modifier.padding(horizontal = if (wide) 12.dp else 20.dp, vertical = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
+                        color = palette.inkPrimary, modifier = Modifier.padding(horizontal = if (wide) 8.dp else 0.dp))
+                    val scroll = rememberScrollState()
+                    Column(Modifier.weight(1f, fill = false).fillMaxWidth().glassScrollbar(scroll, palette)
+                        .verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically) {
+                        if (dismissButton != null) { dismissButton(); Spacer(Modifier.width(6.dp)) }
+                        confirmButton()
                     }
-                    confirmButton()
                 }
             }
         }
@@ -183,50 +183,35 @@ fun RecuroDialog(
 }
 
 @Composable
-fun ThemeDialog(current: ThemeMode, palette: RecuroPalette, onSelect: (ThemeMode) -> Unit, onDismiss: () -> Unit) {
-    RecuroDialog(title = "Тема приложения", palette = palette, onDismiss = onDismiss) {
-        ThemeMode.entries.forEach { mode ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable { onSelect(mode) }
-                    .padding(vertical = 4.dp, horizontal = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                RadioButton(
-                    selected = mode == current,
-                    onClick = { onSelect(mode) },
-                    colors = RadioButtonDefaults.colors(
-                        selectedColor = palette.inkPrimary,
-                        unselectedColor = palette.inkSecondary
-                    )
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(mode.label, style = MaterialTheme.typography.bodyMedium, color = palette.inkPrimary)
-            }
-        }
+fun RecuroChoiceRow(label: String, selected: Boolean, palette: RecuroPalette, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RecuroDesign.Control)
+        .background(if (selected) palette.accentMuted else androidx.compose.ui.graphics.Color.Transparent)
+        .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+        .heightIn(min = RecuroDesign.Touch).padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        RadioButton(selected = selected, onClick = null,
+            colors = RadioButtonDefaults.colors(selectedColor = palette.accent, unselectedColor = palette.inkSecondary))
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = palette.inkPrimary)
+    }
+}
+
+@Composable
+fun ThemeDialog(current: ThemeMode, palette: RecuroPalette, onSelect: (ThemeMode) -> Unit,
+    visible: Boolean = true, onDismiss: () -> Unit) {
+    RecuroDialog(title = "Тема приложения", palette = palette, onDismiss = onDismiss, visible = visible) {
+        ThemeMode.entries.forEach { mode -> RecuroChoiceRow(mode.label, mode == current, palette) { onSelect(mode) } }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TimeDialog(initMin: Int, palette: RecuroPalette, onOk: (Int) -> Unit, onDismiss: () -> Unit) {
+fun TimeDialog(initMin: Int, palette: RecuroPalette, onOk: (Int) -> Unit, visible: Boolean = true, onDismiss: () -> Unit) {
     val st = rememberTimePickerState(initMin / 60, initMin % 60, true)
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-        containerColor = palette.surfaceHigh,
-        tonalElevation = 0.dp,
-        shape = RoundedCornerShape(24.dp),
-        confirmButton = {
-            TextButton(onClick = { onOk(st.hour * 60 + st.minute) }) {
-                Text("Готово", color = palette.inkPrimary, fontWeight = FontWeight.Medium)
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена", color = palette.inkSecondary) } },
-        text = { TimePicker(st) }
-    )
+    RecuroDialog("Время напоминания", palette, onDismiss, visible = visible, wide = true,
+        confirmButton = { RecuroDialogAction("Готово", palette, { onOk(st.hour * 60 + st.minute) }) },
+        dismissButton = { RecuroDialogAction("Отмена", palette, onDismiss, primary = false) }) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { TimePicker(st, layoutType = TimePickerLayoutType.Vertical) }
+    }
 }
 
 private fun buildMonthText(ctx: Context): String = try {
@@ -249,8 +234,6 @@ internal fun OptionsScreen(
     val scope = rememberCoroutineScope()
     var alertSound by remember { mutableStateOf(Prefs.alertSound(ctx)) }
     var showSound by remember { mutableStateOf(false) }
-    var defaultMin by remember { mutableStateOf(Prefs.defaultMin(ctx)) }
-    var showDefaultTime by remember { mutableStateOf(false) }
     var showTheme by remember { mutableStateOf(false) }
     var showAgreement by remember { mutableStateOf(false) }
     var showPrivacy by remember { mutableStateOf(false) }
@@ -277,7 +260,7 @@ internal fun OptionsScreen(
     val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
         if (it != null) {
             val ok = onRestore(it)
-            if (ok) { alertSound = Prefs.alertSound(ctx); defaultMin = Prefs.defaultMin(ctx); onReminderAccessChanged() }
+            if (ok) { alertSound = Prefs.alertSound(ctx); onReminderAccessChanged() }
             android.widget.Toast.makeText(ctx, if (ok) "Подписки импортированы" else "Не удалось импортировать: проверьте файл", android.widget.Toast.LENGTH_SHORT).show()
         }
     }
@@ -287,11 +270,13 @@ internal fun OptionsScreen(
     val buildMonth = remember { buildMonthText(ctx) }
     val versionLine = "Recuro версии $versionName" + if (buildMonth.isNotBlank()) " ($buildMonth)" else ""
 
+    val optionScroll = rememberScrollState()
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .glassScrollbar(optionScroll, palette)
+            .verticalScroll(optionScroll)
+            .padding(horizontal = RecuroDesign.ScreenPadding, vertical = RecuroDesign.Gap),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -363,14 +348,7 @@ internal fun OptionsScreen(
             )
             OptionRow(
                 palette = palette,
-                icon = Icons.Outlined.Schedule,
-                title = "Время по умолчанию",
-                subtitle = "${timeText(defaultMin)} для новых подписок",
-                onClick = { showDefaultTime = true }
-            )
-            OptionRow(
-                palette = palette,
-                icon = Icons.Outlined.Notifications,
+                icon = Icons.Outlined.PlayArrow,
                 title = "Тестовое уведомление",
                 subtitle = "Проверить доставку и оформление",
                 onClick = {
@@ -464,59 +442,22 @@ internal fun OptionsScreen(
         Spacer(Modifier.height(8.dp))
     }
 
-    if (showTheme) {
-        ThemeDialog(themeMode, palette, { onThemeChange(it); showTheme = false }) { showTheme = false }
-    }
-    if (showDefaultTime) {
-        TimeDialog(defaultMin, palette, { min ->
-            Prefs.setDefaultMin(ctx, min); defaultMin = min; showDefaultTime = false
-        }, { showDefaultTime = false })
-    }
-    if (showSound) {
-        RecuroDialog(title = "Звук уведомления", palette = palette, onDismiss = { showSound = false }) {
-            AlertSound.entries.forEach { s ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable {
-                            Prefs.setAlertSound(ctx, s)
-                            alertSound = s
-                            Notifier.ensureChannel(ctx)
-                            onReminderAccessChanged()
-                            Reminder.reconcile(ctx)
-                            showSound = false
-                        }
-                        .padding(vertical = 4.dp, horizontal = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    RadioButton(
-                        selected = s == alertSound,
-                        onClick = {
-                            Prefs.setAlertSound(ctx, s)
-                            alertSound = s
-                            Notifier.ensureChannel(ctx)
-                            onReminderAccessChanged()
-                            Reminder.reconcile(ctx)
-                            showSound = false
-                        },
-                        colors = RadioButtonDefaults.colors(
-                            selectedColor = palette.inkPrimary,
-                            unselectedColor = palette.inkSecondary
-                        )
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(s.label, style = MaterialTheme.typography.bodyMedium, color = palette.inkPrimary)
-                }
+    ThemeDialog(themeMode, palette, { onThemeChange(it); showTheme = false }, visible = showTheme) { showTheme = false }
+    RecuroDialog(title = "Звук уведомления", palette = palette, onDismiss = { showSound = false }, visible = showSound) {
+        AlertSound.entries.forEach { s ->
+            RecuroChoiceRow(s.label, s == alertSound, palette) {
+                Prefs.setAlertSound(ctx, s)
+                alertSound = s
+                Notifier.ensureChannel(ctx)
+                onReminderAccessChanged()
+                Reminder.reconcile(ctx)
+                showSound = false
             }
         }
     }
-    if (showAgreement) {
-        UserAgreementDialog(palette, false, { showAgreement = false }) { showAgreement = false }
-    }
-    if (showPrivacy) {
-        PrivacyPolicyDialog(palette) { showPrivacy = false }
-    }
+    UserAgreementDialog(palette, false, { showAgreement = false }, visible = showAgreement) { showAgreement = false }
+    PrivacyPolicyDialog(palette, visible = showPrivacy) { showPrivacy = false }
+
 }
 
 @Composable
@@ -552,37 +493,22 @@ private fun OptionRow(
     trailing: (@Composable () -> Unit)? = null,
     onClick: () -> Unit
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.985f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "option_scale"
-    )
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .graphicsLayer { scaleX = scale; scaleY = scale },
-        shape = RoundedCornerShape(20.dp),
-        color = palette.surfaceContainer,
-        border = BorderStroke(1.dp, glassBorderBrush(palette))
-    ) {
+    RecuroClickableCard(palette = palette, onClick = onClick, modifier = Modifier.fillMaxWidth()) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(34.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(palette.surfaceHigh),
+                .size(40.dp)
+                .clip(RecuroDesign.Small)
+                .background(palette.accentMuted),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = palette.inkPrimary)
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = palette.accent)
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = palette.inkPrimary)

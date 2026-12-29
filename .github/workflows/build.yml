@@ -24,10 +24,31 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      version_code: ${{ steps.version.outputs.code }}
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v4
+      # Treat the release version separately from the CI run counter. Until v50
+      # is published, retries must keep testing the requested v50 version.
+      - name: Resolve release version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          [[ "$latest" =~ ^v[0-9]+$ ]]
+          last=${latest#v}
+          if (( last < 50 )); then
+            version=50
+          else
+            version=$(( GITHUB_RUN_NUMBER > last ? GITHUB_RUN_NUMBER : last + 1 ))
+          fi
+          echo "code=$version" >> "$GITHUB_OUTPUT"
+          echo "VERSION_CODE=$version" >> "$GITHUB_ENV"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -36,7 +57,7 @@ jobs:
         with:
           gradle-version: 8.7
       - name: Build unsigned APK
-        run: gradle assembleRelease -Pvc=${{ github.run_number }}
+        run: gradle assembleRelease -Pvc="$VERSION_CODE"
       - name: Sign and verify APK
         shell: bash
         env:
@@ -75,7 +96,7 @@ jobs:
         run: |
           python3 scripts/check-apk.py recuro-app.apk
       - name: Build debug instrumentation tests
-        run: gradle assembleDebug assembleDebugAndroidTest -Pvc=${{ github.run_number }}
+        run: gradle assembleDebug assembleDebugAndroidTest -Pvc="$VERSION_CODE"
       - name: Save functional tests
         uses: actions/upload-artifact@v4
         with:
@@ -95,6 +116,8 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      VERSION_CODE: ${{ needs.build.outputs.version_code }}
     permissions:
       contents: read
     strategy:
@@ -119,7 +142,7 @@ jobs:
           set -euo pipefail
           latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
           [[ "$latest" =~ ^v[0-9]+$ ]]
-          test "${latest#v}" -lt "$GITHUB_RUN_NUMBER"
+          test "${latest#v}" -lt "$VERSION_CODE"
           gh release download "$latest" --repo "$GITHUB_REPOSITORY" --pattern recuro-app.apk --output latest.apk
           echo "PREVIOUS_VERSION=${latest#v}" >> "$GITHUB_ENV"
           # Также проверяем прямое обновление со старого, уже заменённого ключа.
@@ -165,9 +188,16 @@ jobs:
           timeout 10 adb wait-for-device
           timeout 420 bash -c 'until adb shell getprop sys.boot_completed | tr -d "\r" | grep -qx 1; do sleep 5; done'
           adb shell input keyevent 82 || true
-          bash scripts/verify-update.sh latest.apk "$PREVIOUS_VERSION" candidate/recuro-app.apk "$GITHUB_RUN_NUMBER"
-          bash scripts/verify-update.sh old-key.apk 30 candidate/recuro-app.apk "$GITHUB_RUN_NUMBER"
+          bash scripts/verify-update.sh latest.apk "$PREVIOUS_VERSION" candidate/recuro-app.apk "$VERSION_CODE"
+          bash scripts/verify-update.sh old-key.apk 30 candidate/recuro-app.apk "$VERSION_CODE"
           bash scripts/verify-functional.sh functional
+          mkdir -p design-preview
+          adb pull /sdcard/Android/data/app.recuro/files/design-preview/. design-preview/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: design-preview-api-${{ matrix.api }}
+          path: design-preview
+          if-no-files-found: error
 
   publish:
     needs: [build, validate-update]
@@ -179,9 +209,18 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: recuro-apk
+      - name: Ensure the tested version is still newer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_CODE: ${{ needs.build.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          [[ "$latest" =~ ^v[0-9]+$ ]]
+          test "${latest#v}" -lt "$VERSION_CODE"
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ github.run_number }}
-          name: Версия ${{ github.run_number }}
+          tag_name: v${{ needs.build.outputs.version_code }}
+          name: Версия ${{ needs.build.outputs.version_code }}
           files: recuro-app.apk
           make_latest: true

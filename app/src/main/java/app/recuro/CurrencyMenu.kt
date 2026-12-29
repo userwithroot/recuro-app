@@ -7,6 +7,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -37,7 +40,6 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 
-private const val MenuAnimationMillis = 180
 
 /**
  * Material3 1.2.1's DropdownMenu cannot customize its outer Surface shape/border.
@@ -52,16 +54,31 @@ internal fun CurrencyMenu(
     onDismissRequest: () -> Unit,
     onSelect: (String) -> Unit
 ) {
+    RecuroMenu(expanded, palette, onDismissRequest) {
+        CURRENCIES.forEach { c ->
+            RecuroMenuItem("${c.symbol}  ${c.code} · ${c.name}", c.code == selected,
+                expanded, palette) { onSelect(c.code) }
+        }
+    }
+}
+
+@Composable
+internal fun RecuroMenu(
+    expanded: Boolean,
+    palette: RecuroPalette,
+    onDismissRequest: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
     val visibility = remember { MutableTransitionState(false) }
     visibility.targetState = expanded
     @Suppress("DEPRECATION")
     val transition = updateTransition(visibility, label = "currency_menu")
     val menuAlpha by transition.animateFloat(
-        transitionSpec = { tween(MenuAnimationMillis, easing = FastOutSlowInEasing) },
+        transitionSpec = { recuroMotion() },
         label = "currency_menu_alpha"
     ) { if (it) 1f else 0f }
     val menuScale by transition.animateFloat(
-        transitionSpec = { tween(MenuAnimationMillis, easing = FastOutSlowInEasing) },
+        transitionSpec = { recuroMotion() },
         label = "currency_menu_scale"
     ) { if (it) 1f else 0.94f }
 
@@ -84,8 +101,8 @@ internal fun CurrencyMenu(
                     scaleY = menuScale
                     transformOrigin = origin
                 }.heightIn(max = maxHeight),
-                shape = RoundedCornerShape(18.dp),
-                color = palette.surfaceHigh.copy(alpha = 1f),
+                shape = RecuroDesign.Control,
+                color = palette.modal,
                 border = BorderStroke(1.dp, glassBorderBrush(palette))
             ) {
                 Column(
@@ -93,23 +110,24 @@ internal fun CurrencyMenu(
                         .padding(vertical = 8.dp)
                         .verticalScroll(rememberScrollState())
                 ) {
-                    CURRENCIES.forEach { c ->
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    "${c.symbol}  ${c.code} · ${c.name}",
-                                    color = if (c.code == selected) palette.inkPrimary else palette.inkSecondary,
-                                    fontWeight = if (c.code == selected) FontWeight.SemiBold else FontWeight.Normal
-                                )
-                            },
-                            enabled = expanded,
-                            onClick = { onSelect(c.code) }
-                        )
-                    }
+                    content()
                 }
             }
         }
     }
+}
+
+@Composable
+internal fun RecuroMenuItem(label: String, selected: Boolean, enabled: Boolean, palette: RecuroPalette, onClick: () -> Unit) {
+    DropdownMenuItem(
+        modifier = Modifier.padding(horizontal = 6.dp).clip(RecuroDesign.Small)
+            .background(if (selected) palette.accentMuted else androidx.compose.ui.graphics.Color.Transparent),
+        text = { Text(label, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+            color = if (selected) palette.accent else palette.inkPrimary,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal) },
+        enabled = enabled,
+        onClick = onClick
+    )
 }
 
 /** Prefer an anchored position below/above the currency button, then fit within the window. */

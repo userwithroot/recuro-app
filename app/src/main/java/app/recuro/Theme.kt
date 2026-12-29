@@ -2,7 +2,19 @@ package app.recuro
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.TweenSpec
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -13,8 +25,13 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -49,6 +66,10 @@ data class RecuroPalette(
     val inkSecondary: Color,
     val accent: Color,
     val accentMuted: Color,
+    val onAccent: Color,
+    val modal: Color,
+    val warning: Color,
+    val warningOnAccent: Color,
     val positive: Color,
     val danger: Color,
     val glassHighlight: Color,
@@ -56,41 +77,65 @@ data class RecuroPalette(
     val glowSecondary: Color
 )
 
+/** One visual vocabulary: lavender brand, neutral glass surfaces and semantic status colors. */
+object RecuroDesign {
+    val Brand = Color(0xFF7057C2)
+    val Small = RoundedCornerShape(12.dp)
+    val Control = RoundedCornerShape(16.dp)
+    val Card = RoundedCornerShape(20.dp)
+    val Panel = RoundedCornerShape(24.dp)
+    val ScreenPadding = 16.dp
+    val Gap = 12.dp
+    val Touch = 48.dp
+    const val MotionMillis = 180
+    const val PressMillis = 120
+}
+
+fun <T> recuroMotion(duration: Int = RecuroDesign.MotionMillis): TweenSpec<T> =
+    tween(durationMillis = duration, easing = FastOutSlowInEasing)
+
 object RecuroTokens {
     val Dark = RecuroPalette(
         isDark = true,
-        canvas = Color(0xFF0C1018),
-        surfaceLow = Color(0xA6141A26),
-        surfaceContainer = Color(0xB81B2333),
-        surfaceHigh = Color(0xD4253045),
-        hairline = Color(0x47DCE6FA),
-        inkPrimary = Color(0xFFF3F6FC),
-        inkSecondary = Color(0xFFA7B3C7),
-        accent = Color(0xFFDCE7FF),
-        accentMuted = Color(0x4D4D6899),
-        positive = Color(0xFF8ED1BE),
-        danger = Color(0xFFEC9292),
-        glassHighlight = Color(0x24FFFFFF),
-        glowPrimary = Color(0x385978B8),
-        glowSecondary = Color(0x243A9D8F)
+        canvas = Color(0xFF101019),
+        surfaceLow = Color(0xC7191825),
+        surfaceContainer = Color(0xE0201E2D),
+        surfaceHigh = Color(0xE92B273D),
+        hairline = Color(0x556E628D),
+        inkPrimary = Color(0xFFF7F4FE),
+        inkSecondary = Color(0xFFBDB5D0),
+        accent = Color(0xFFC9B9FF),
+        accentMuted = Color(0x334D387D),
+        onAccent = Color(0xFF241642),
+        modal = Color(0xFF282438),
+        warning = Color(0xFFFFB465),
+        warningOnAccent = Color(0xFF813A00),
+        positive = Color(0xFF97D9C2),
+        danger = Color(0xFFFF9DA7),
+        glassHighlight = Color(0x26E8DCFF),
+        glowPrimary = Color(0x387057C2),
+        glowSecondary = Color(0x244D387D)
     )
-
     val Light = RecuroPalette(
         isDark = false,
-        canvas = Color(0xFFEEF2F8),
-        surfaceLow = Color(0xB8FFFFFF),
-        surfaceContainer = Color(0xCCF8FAFF),
-        surfaceHigh = Color(0xE6FFFFFF),
-        hairline = Color(0x66FFFFFF),
-        inkPrimary = Color(0xFF121824),
-        inkSecondary = Color(0xFF5D6A7E),
-        accent = Color(0xFF283754),
-        accentMuted = Color(0x336C85B5),
-        positive = Color(0xFF2B7A67),
-        danger = Color(0xFFC44B4B),
-        glassHighlight = Color(0x8CFFFFFF),
-        glowPrimary = Color(0x337A9AD6),
-        glowSecondary = Color(0x2482C4B8)
+        canvas = Color(0xFFF5F2FC),
+        surfaceLow = Color(0xD9FFFFFF),
+        surfaceContainer = Color(0xEDFFFFFF),
+        surfaceHigh = Color(0xFFF0EBFA),
+        hairline = Color(0x667B6A9E),
+        inkPrimary = Color(0xFF241D32),
+        inkSecondary = Color(0xFF62576F),
+        accent = RecuroDesign.Brand,
+        accentMuted = Color(0xFFF0E9FC),
+        onAccent = Color(0xFFFFFFFF),
+        modal = Color(0xFFFEFCFF),
+        warning = Color(0xFF9B4100),
+        warningOnAccent = Color(0xFFFFE0AB),
+        positive = Color(0xFF216D55),
+        danger = Color(0xFFB52F46),
+        glassHighlight = Color(0xCCFFFFFF),
+        glowPrimary = Color(0x2F8F75E4),
+        glowSecondary = Color(0x1C8F75E4)
     )
 }
 
@@ -133,10 +178,11 @@ private val RecuroTypography = Typography(
 )
 
 private val RecuroShapes = Shapes(
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(28.dp)
+    extraSmall = RecuroDesign.Small,
+    small = RecuroDesign.Small,
+    medium = RecuroDesign.Control,
+    large = RecuroDesign.Card,
+    extraLarge = RecuroDesign.Panel
 )
 
 @Composable
@@ -145,30 +191,48 @@ fun RecuroTheme(mode: ThemeMode = ThemeMode.DARK, content: @Composable () -> Uni
     val colorScheme = if (palette.isDark) {
         darkColorScheme(
             primary = palette.accent,
-            onPrimary = palette.canvas,
+            onPrimary = palette.onAccent,
+            primaryContainer = palette.accentMuted,
+            onPrimaryContainer = palette.accent,
+            secondaryContainer = palette.accentMuted,
+            onSecondaryContainer = palette.accent,
+            tertiary = palette.accent,
+            onTertiary = palette.onAccent,
+            surfaceTint = Color.Transparent,
             secondary = palette.inkSecondary,
             background = palette.canvas,
             onBackground = palette.inkPrimary,
-            surface = palette.surfaceContainer,
+            surface = palette.modal,
             onSurface = palette.inkPrimary,
             surfaceVariant = palette.surfaceHigh,
             onSurfaceVariant = palette.inkSecondary,
-            outline = palette.hairline,
-            error = palette.danger
+            outline = palette.inkSecondary,
+            outlineVariant = palette.hairline,
+            error = palette.danger,
+            onError = palette.canvas
         )
     } else {
         lightColorScheme(
             primary = palette.accent,
-            onPrimary = Color.White,
+            onPrimary = palette.onAccent,
+            primaryContainer = palette.accentMuted,
+            onPrimaryContainer = palette.accent,
+            secondaryContainer = palette.accentMuted,
+            onSecondaryContainer = palette.accent,
+            tertiary = palette.accent,
+            onTertiary = palette.onAccent,
+            surfaceTint = Color.Transparent,
             secondary = palette.inkSecondary,
             background = palette.canvas,
             onBackground = palette.inkPrimary,
-            surface = palette.surfaceContainer,
+            surface = palette.modal,
             onSurface = palette.inkPrimary,
             surfaceVariant = palette.surfaceHigh,
             onSurfaceVariant = palette.inkSecondary,
-            outline = palette.hairline,
-            error = palette.danger
+            outline = palette.inkSecondary,
+            outlineVariant = palette.hairline,
+            error = palette.danger,
+            onError = palette.canvas
         )
     }
     MaterialTheme(colorScheme = colorScheme, typography = RecuroTypography, shapes = RecuroShapes, content = content)
@@ -182,7 +246,7 @@ fun Modifier.glassScrollbar(
 ): Modifier {
     val alpha by animateFloatAsState(
         targetValue = if (state.isScrollInProgress) 0.55f else 0f,
-        animationSpec = tween(durationMillis = if (state.isScrollInProgress) 120 else 500),
+        animationSpec = recuroMotion(if (state.isScrollInProgress) RecuroDesign.PressMillis else 360),
         label = "scroll_alpha"
     )
     return drawWithContent {
@@ -191,7 +255,7 @@ fun Modifier.glassScrollbar(
         val total = state.maxValue + viewport
         if (state.maxValue > 0 && viewport > 0f && alpha > 0.01f) {
             val w = width.toPx()
-            val thumbH = (viewport * (viewport / total)).coerceIn(36.dp.toPx(), viewport)
+            val thumbH = (viewport * (viewport / total)).coerceIn(36.dp.toPx().coerceAtMost(viewport), viewport)
             val y = (state.value.toFloat() / state.maxValue) * (viewport - thumbH)
             drawRoundRect(
                 color = palette.inkSecondary.copy(alpha = alpha),
@@ -211,7 +275,7 @@ fun Modifier.glassScrollbar(
 ): Modifier {
     val alpha by animateFloatAsState(
         targetValue = if (state.isScrollInProgress) 0.55f else 0f,
-        animationSpec = tween(durationMillis = if (state.isScrollInProgress) 120 else 500),
+        animationSpec = recuroMotion(if (state.isScrollInProgress) RecuroDesign.PressMillis else 360),
         label = "lazy_scroll_alpha"
     )
     return drawWithContent {
@@ -222,15 +286,76 @@ fun Modifier.glassScrollbar(
         if (totalItems > visible && visible > 0 && alpha > 0.01f) {
             val w = width.toPx()
             val viewport = size.height
-            val thumbH = (viewport * (visible.toFloat() / totalItems)).coerceIn(36.dp.toPx(), viewport)
+            val thumbH = (viewport * (visible.toFloat() / totalItems)).coerceIn(36.dp.toPx().coerceAtMost(viewport), viewport)
             val maxIdx = (totalItems - visible).coerceAtLeast(1)
-            val y = (state.firstVisibleItemIndex.toFloat() / maxIdx) * (viewport - thumbH)
+            val y = (state.firstVisibleItemIndex.toFloat() / maxIdx).coerceIn(0f, 1f) * (viewport - thumbH)
             drawRoundRect(
                 color = palette.inkSecondary.copy(alpha = alpha),
                 topLeft = Offset(size.width - w - 2.dp.toPx(), y),
                 size = Size(w, thumbH),
                 cornerRadius = CornerRadius(w / 2f, w / 2f)
             )
+        }
+    }
+}
+
+
+@Composable
+fun recuroFieldColors(palette: RecuroPalette) = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = palette.inkPrimary,
+    unfocusedTextColor = palette.inkPrimary,
+    focusedContainerColor = palette.surfaceContainer,
+    unfocusedContainerColor = palette.surfaceContainer,
+    focusedBorderColor = palette.accent,
+    unfocusedBorderColor = palette.hairline,
+    focusedLabelColor = palette.accent,
+    unfocusedLabelColor = palette.inkSecondary,
+    cursorColor = palette.accent
+)
+
+/** Rounded ripple is owned by Surface; all actionable cards use the same press motion. */
+@Composable
+fun RecuroClickableCard(
+    palette: RecuroPalette,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    color: Color = palette.surfaceContainer,
+    content: @Composable () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.985f else 1f,
+        animationSpec = recuroMotion(RecuroDesign.PressMillis), label = "card_press")
+    Surface(onClick = onClick, interactionSource = interaction,
+        modifier = modifier.graphicsLayer { scaleX = scale; scaleY = scale },
+        shape = RecuroDesign.Card, color = color,
+        border = BorderStroke(1.dp, glassBorderBrush(palette)), content = content)
+}
+
+/** The entire rounded row is one accessible switch and has one click target. */
+@Composable
+fun RecuroToggleCard(
+    title: String,
+    subtitle: String? = null,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    palette: RecuroPalette,
+    modifier: Modifier = Modifier
+) {
+    Surface(shape = RecuroDesign.Card, color = palette.surfaceContainer,
+        border = BorderStroke(1.dp, glassBorderBrush(palette))) {
+        Row(modifier = modifier.fillMaxWidth().clip(RecuroDesign.Card).toggleable(checked, role = Role.Switch,
+            onValueChange = onCheckedChange).padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = palette.inkPrimary)
+                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = palette.inkSecondary)
+            }
+            Switch(checked = checked, onCheckedChange = null,
+                colors = SwitchDefaults.colors(checkedThumbColor = palette.onAccent,
+                    checkedTrackColor = palette.accent, uncheckedThumbColor = palette.inkSecondary,
+                    uncheckedTrackColor = palette.surfaceHigh, uncheckedBorderColor = palette.hairline))
         }
     }
 }

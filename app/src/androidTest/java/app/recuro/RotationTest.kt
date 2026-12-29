@@ -53,7 +53,7 @@ class RotationTest {
                 compose.onNodeWithText("Новая подписка").assertExists()
                 compose.onNode(hasSetTextAction() and hasText("Название")).performTextInput("Unsaved draft")
                 compose.onNode(hasSetTextAction() and hasText("Стоимость")).performTextInput("123")
-                val earlyLabel = "Также напоминать за сутки"
+                val earlyLabel = "Также напоминать за сутки до даты"
                 compose.onNodeWithText("Дата и время").assertDoesNotExist()
                 compose.onNodeWithText("Период оплаты").assertDoesNotExist()
                 compose.onNodeWithText("Логотип сервиса").assertExists()
