@@ -287,12 +287,31 @@ fun App(window: android.view.Window? = null) {
                     windowInsets = WindowInsets.statusBars,
                     title = {
                         Row(
+                            modifier = Modifier.fillMaxWidth().padding(end = RecuroDesign.ScreenPadding),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Image(painter = painterResource(R.drawable.logo_mark),
-                                contentDescription = null, modifier = Modifier.size(32.dp))
-                            Text("recuro", fontWeight = FontWeight.SemiBold, color = palette.inkPrimary)
+                            Text(
+                                when (tab) {
+                                    0 -> "Мои подписки"
+                                    1 -> if (editing != null) "Редактирование" else "Новая подписка"
+                                    else -> "Опции"
+                                },
+                                modifier = Modifier.weight(1f).testTag("screen_title"),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.inkPrimary,
+                                maxLines = 2
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text("recuro", style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold, color = palette.inkPrimary)
+                                Image(painter = painterResource(R.drawable.logo_mark),
+                                    contentDescription = null, modifier = Modifier.size(32.dp))
+                            }
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -425,7 +444,7 @@ internal fun OptionsNavPill(
     selected = selected,
     label = "Опции",
     icon = if (access.hasWarning) Icons.Outlined.ErrorOutline else Icons.Outlined.Tune,
-    modifier = modifier,
+    modifier = modifier.testTag("options_nav"),
     // Preserve contrast against the selected pill in either theme.
     iconTint = if (!access.hasWarning) null else if (!selected)
         palette.warning else palette.warningOnAccent,
@@ -487,12 +506,25 @@ private fun AnimatedMoney(
     target: Double,
     currency: String,
     style: androidx.compose.ui.text.TextStyle,
-    color: Color
+    color: Color,
+    modifier: Modifier = Modifier
 ) {
-    AnimatedContent(targetState = money(target, currency),
+    var appeared by remember { mutableStateOf(false) }
+    val progress by animateFloatAsState(
+        targetValue = if (appeared) 1f else 0f,
+        animationSpec = recuroMotion(380),
+        label = "monthly_total_entrance"
+    )
+    LaunchedEffect(Unit) { appeared = true }
+    AnimatedContent(
+        targetState = money(target, currency),
+        modifier = modifier.graphicsLayer {
+            alpha = progress
+            translationY = (1f - progress) * 8.dp.toPx()
+        },
         transitionSpec = { fadeIn(recuroMotion()) togetherWith fadeOut(recuroMotion()) },
-        label = "monthly_total") { amount -> Text(amount, style = style, color = color) }
-
+        label = "monthly_total"
+    ) { amount -> Text(amount, style = style, color = color) }
 }
 
 @Composable
@@ -537,18 +569,24 @@ fun ListScreen(
             border = BorderStroke(1.dp, glassBorderBrush(palette))
         ) {
             Column(modifier = Modifier.padding(20.dp)) {
-                Text(
-                    "СРЕДНИЕ РАСХОДЫ В МЕСЯЦ",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = palette.inkSecondary
-                )
-                Spacer(Modifier.height(6.dp))
-                AnimatedMoney(
-                    target = perMonth,
-                    currency = primary,
-                    style = MaterialTheme.typography.headlineLarge,
-                    color = palette.inkPrimary
-                )
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    AnimatedMoney(
+                        target = perMonth,
+                        currency = primary,
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = palette.inkPrimary,
+                        modifier = Modifier.weight(1f, fill = false).testTag("monthly_total")
+                    )
+                    Text(
+                        "/ месяц",
+                        modifier = Modifier.padding(bottom = 5.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.inkSecondary
+                    )
+                }
                 if (others.isNotEmpty()) {
                     Spacer(Modifier.height(4.dp))
                     Text("Ещё: $others", style = MaterialTheme.typography.bodySmall, color = palette.inkSecondary)
@@ -582,7 +620,7 @@ fun ListScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Мои подписки · ${active.size}", style = MaterialTheme.typography.titleLarge, color = palette.inkPrimary)
+            Text("Активные", style = MaterialTheme.typography.titleLarge, color = palette.inkPrimary)
             Box {
                 TextButton(onClick = { sortMenu = true }, modifier = Modifier.testTag("sort_menu_button"), shape = RecuroDesign.Control) {
                     Icon(
@@ -821,12 +859,6 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
             .padding(horizontal = RecuroDesign.ScreenPadding, vertical = RecuroDesign.Gap),
         verticalArrangement = Arrangement.spacedBy(RecuroDesign.Gap)
     ) {
-        Text(
-            if (init == null) "Новая подписка" else "Редактирование",
-            style = MaterialTheme.typography.headlineSmall,
-            color = palette.inkPrimary
-        )
-
         RecuroClickableCard(palette, { showLogoMenu = true }, Modifier.fillMaxWidth().testTag("service_logo")) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(16.dp),

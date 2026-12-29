@@ -279,15 +279,6 @@ internal fun OptionsScreen(
             .padding(horizontal = RecuroDesign.ScreenPadding, vertical = RecuroDesign.Gap),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Опции", style = MaterialTheme.typography.headlineSmall, color = palette.inkPrimary)
-            Text(
-                "Интерфейс, напоминания, резервные копии и обновления.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = palette.inkSecondary
-            )
-        }
-
         OptionSection(title = "Интерфейс", palette = palette) {
             OptionRow(
                 palette = palette,
@@ -334,7 +325,7 @@ internal fun OptionsScreen(
                 subtitle = when {
                     restricted -> "Ограничена: напоминания могут задерживаться"
                     unrestricted -> "Без ограничений батареи"
-                    else -> "Оптимизация батареи включена"
+                    else -> "Оптимизировано"
                 },
                 valueColor = if (restricted) palette.danger else palette.positive,
                 onClick = { ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}"))) }
@@ -350,7 +341,7 @@ internal fun OptionsScreen(
                 palette = palette,
                 icon = Icons.Outlined.PlayArrow,
                 title = "Тестовое уведомление",
-                subtitle = "Проверить доставку и оформление",
+                subtitle = "Проверить доставку и звук",
                 onClick = {
                     if (!Notifier.show(ctx, 1, "Recuro", "Так будет выглядеть напоминание"))
                         android.widget.Toast.makeText(ctx, "Разрешите уведомления в настройках Android", android.widget.Toast.LENGTH_LONG).show()

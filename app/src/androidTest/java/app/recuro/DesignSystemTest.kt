@@ -45,6 +45,10 @@ class DesignSystemTest {
             Sub(412, "Видео", 299.0, LocalDate.now().plusDays(20).toEpochDay(), null, active = false)))
         ActivityScenario.launch(MainActivity::class.java).use {
             compose.onNodeWithText("Музыка").assertExists()
+            compose.onNodeWithTag("screen_title").assertTextEquals("Мои подписки")
+            compose.onNodeWithText("Активные").assertIsDisplayed()
+            compose.onNodeWithText("/ месяц").assertIsDisplayed()
+            compose.onNodeWithText("СРЕДНИЕ РАСХОДЫ В МЕСЯЦ").assertDoesNotExist()
             capture("01-dark-list")
             compose.onNodeWithTag("sort_menu_button").performClick()
             compose.onNodeWithText(SortMode.EXPENSIVE.label).assertExists()
@@ -78,9 +82,11 @@ class DesignSystemTest {
             capture("08-switches")
             compose.onNodeWithText("Сохранить").performScrollTo().performClick()
             compose.waitUntil(5_000) { Store.load(ctx).any { it.id == 411 && it.remindDayBefore && it.remindDay == changedDate.toEpochDay() } }
-            compose.onNodeWithText("Опции").performClick()
+            compose.onNodeWithTag("options_nav").performClick()
             compose.onNodeWithText("Время по умолчанию").assertDoesNotExist()
+            compose.onNodeWithTag("screen_title").assertTextEquals("Опции")
             compose.onNodeWithText("Тестовое уведомление").assertExists()
+            compose.onNodeWithText("Проверить доставку и звук").assertExists()
             capture("09-dark-options")
             compose.onNodeWithText("Тема приложения").performScrollTo().performClick()
             compose.onNodeWithText("Светлая").assertExists()

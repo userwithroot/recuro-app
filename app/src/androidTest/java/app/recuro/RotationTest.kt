@@ -41,7 +41,7 @@ class RotationTest {
                 fun portrait() = rotate(UiAutomation.ROTATION_FREEZE_0, Configuration.ORIENTATION_PORTRAIT)
 
                 portrait()
-                compose.onNodeWithText("Опции").performClick()
+                compose.onNodeWithTag("options_nav").performClick()
                 compose.onNodeWithText("Тема приложения").assertExists()
                 landscape()
                 compose.onNodeWithText("Тема приложения").assertExists()

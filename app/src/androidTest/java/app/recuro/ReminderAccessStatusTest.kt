@@ -50,7 +50,7 @@ class ReminderAccessStatusTest {
                     OptionsNavPill(RecuroTokens.Dark, selected = false, access = access, onClick = {})
                 }
             }
-            val pill = compose.onNodeWithText("Опции")
+            val pill = compose.onNodeWithTag("options_nav")
             pill.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, healthy.description))
             listOf(
                 healthy.copy(notificationsEnabled = false),
@@ -70,13 +70,13 @@ class ReminderAccessStatusTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             compose.waitForIdle()
             val actual = ReminderAccessStatus.read(context)
-            compose.onNodeWithText("Опции")
+            compose.onNodeWithTag("options_nav")
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, actual.description))
                 .performClick()
             val background = when {
                 actual.backgroundRestricted -> "Ограничена: напоминания могут задерживаться"
                 actual.batteryOptimizationIgnored -> "Без ограничений батареи"
-                else -> "Оптимизация батареи включена"
+                else -> "Оптимизировано"
             }
             compose.onNodeWithText(background).assertExists()
             compose.onNodeWithText(if (actual.notificationsEnabled) "Активны" else "Отключены в системе").assertExists()
