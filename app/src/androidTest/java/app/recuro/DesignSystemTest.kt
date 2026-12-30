@@ -35,6 +35,31 @@ class DesignSystemTest {
         bitmap.recycle()
     }
 
+    @Test fun sortChangesVisibleOrderAndBackReturnsToList() {
+        Prefs.setAgreementAccepted(ctx, true)
+        Prefs.setThemeMode(ctx, ThemeMode.DARK)
+        Prefs.setSortMode(ctx, SortMode.SOON)
+        val tomorrow = LocalDate.now().plusDays(1).toEpochDay()
+        Store.save(ctx, listOf(Sub(501, "Ближайшая", 50.0, tomorrow, null),
+            Sub(502, "Дорогая", 900.0, tomorrow + 4, null)))
+        ActivityScenario.launch(MainActivity::class.java).use {
+            fun y(text: String) = compose.onNodeWithText(text).fetchSemanticsNode().positionInRoot.y
+            assertTrue(y("Ближайшая") < y("Дорогая"))
+            compose.onNodeWithTag("sort_menu_button").performClick()
+            compose.onNodeWithText(SortMode.EXPENSIVE.label).performClick()
+            compose.waitForIdle()
+            assertTrue("The price sort must rearrange the visible subscriptions", y("Дорогая") < y("Ближайшая"))
+            assertEquals(SortMode.EXPENSIVE, Prefs.sortMode(ctx))
+            capture("19-price-sorted")
+            compose.onNodeWithText("Дорогая").performClick()
+            compose.onNodeWithTag("screen_title").assertTextEquals("Правка")
+            compose.onNodeWithTag("edit_back").performClick()
+            compose.onNodeWithTag("screen_title").assertTextEquals("Мои подписки")
+            compose.onNodeWithText("Дорогая").assertIsDisplayed()
+            assertEquals(2, Store.load(ctx).size)
+        }
+    }
+
     @Test fun screensAndDialogsUseConsistentInteractiveComponents() {
         Prefs.setAgreementAccepted(ctx, true)
         Prefs.setThemeMode(ctx, ThemeMode.DARK)
@@ -56,7 +81,7 @@ class DesignSystemTest {
             compose.onNodeWithText(SortMode.EXPENSIVE.label).performClick()
             assertEquals(SortMode.EXPENSIVE, Prefs.sortMode(ctx))
             compose.onNodeWithText("Музыка").performClick()
-            compose.onNodeWithText("Редактирование").assertExists()
+            compose.onNodeWithTag("screen_title").assertTextEquals("Правка")
             capture("03-edit-form")
             compose.onNodeWithTag("service_logo").performScrollTo().performClick()
             compose.onNodeWithText("Выбрать из галереи").assertExists()
@@ -78,7 +103,8 @@ class DesignSystemTest {
             val early = compose.onNodeWithTag("payment_early_reminder")
             early.performScrollTo().assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
                 .assertIsOff().performClick().assertIsOn()
-            compose.onNodeWithText("Также напоминать за сутки до даты").assertExists()
+            compose.onNodeWithText("Напоминать заранее").assertExists()
+            compose.onNodeWithText("Доставлять и в дату, и за сутки до даты").assertExists()
             capture("08-switches")
             compose.onNodeWithText("Сохранить").performScrollTo().performClick()
             compose.waitUntil(5_000) { Store.load(ctx).any { it.id == 411 && it.remindDayBefore && it.remindDay == changedDate.toEpochDay() } }
@@ -113,6 +139,12 @@ class DesignSystemTest {
             compose.onNodeWithTag("date_button").performScrollTo().performClick()
             capture("17-light-date")
             compose.onNodeWithText("Отмена").performClick()
+            compose.onNodeWithTag("edit_back").assertIsDisplayed().performClick()
+            compose.onNodeWithTag("screen_title").assertTextEquals("Мои подписки")
+            compose.onNodeWithText("Добавить").performClick()
+            compose.onNodeWithTag("screen_title").assertTextEquals("Новая подписка")
+            compose.onNodeWithTag("edit_back").assertDoesNotExist()
+            capture("18-new-form")
         }
         Prefs.setThemeMode(ctx, ThemeMode.DARK)
     }

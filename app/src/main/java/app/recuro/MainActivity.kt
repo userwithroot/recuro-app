@@ -30,6 +30,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -66,6 +67,7 @@ import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Tune
@@ -350,26 +352,52 @@ fun App(window: android.view.Window? = null) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Text(
-                                when (tab) {
-                                    0 -> "Мои подписки"
-                                    1 -> if (editing != null) "Редактирование" else "Новая подписка"
-                                    else -> "Опции"
+                            val screenTitle = when (tab) {
+                                0 -> "Мои подписки"
+                                1 -> if (editing != null) "Правка" else "Новая подписка"
+                                else -> "Опции"
+                            }
+                            AnimatedContent(
+                                targetState = screenTitle,
+                                modifier = Modifier.weight(1f),
+                                contentAlignment = Alignment.CenterStart,
+                                transitionSpec = {
+                                    fadeIn(recuroMotion(220)) togetherWith fadeOut(recuroMotion(180))
                                 },
-                                modifier = Modifier.weight(1f).testTag("screen_title"),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = palette.inkPrimary,
-                                maxLines = 2
-                            )
+                                label = "screen_title_transition"
+                            ) { title ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (title == "Правка") {
+                                        IconButton(
+                                            onClick = { go(0) },
+                                            modifier = Modifier.size(48.dp).testTag("edit_back")
+                                        ) {
+                                            Icon(Icons.Outlined.ChevronLeft, contentDescription = "Назад",
+                                                tint = palette.inkPrimary, modifier = Modifier.size(26.dp))
+                                        }
+                                    }
+                                    Text(title, modifier = Modifier.testTag("screen_title"),
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.SemiBold, color = palette.inkPrimary, maxLines = 2)
+                                }
+                            }
+                            val brandInk = if (palette.isDark) Color.White else palette.inkPrimary
                             Row(
+                                modifier = Modifier.graphicsLayer { alpha = 0.82f },
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text("recuro", style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold, color = palette.inkPrimary)
-                                Image(painter = painterResource(R.drawable.logo_mark),
-                                    contentDescription = null, modifier = Modifier.size(32.dp))
+                                    fontWeight = FontWeight.SemiBold, color = brandInk)
+                                Box(
+                                    modifier = Modifier.size(32.dp)
+                                        .border(1.dp, brandInk, RoundedCornerShape(9.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Image(painter = painterResource(R.drawable.ic_stat_recuro),
+                                        contentDescription = null, modifier = Modifier.size(28.dp),
+                                        colorFilter = ColorFilter.tint(brandInk))
+                                }
                             }
                         }
                     },
@@ -596,7 +624,16 @@ fun ListScreen(
 ) {
     val active = subs.filter { it.active }
     val inactive = subs.filter { !it.active }.sortedBy { it.name.lowercase() }
-    val sorted = when (sortMode) {
+    var displayedSort by remember { mutableStateOf(sortMode) }
+    val sortOpacity = remember { Animatable(1f) }
+    LaunchedEffect(sortMode) {
+        if (displayedSort != sortMode) {
+            sortOpacity.animateTo(0f, recuroMotion(150))
+            displayedSort = sortMode
+        }
+        sortOpacity.animateTo(1f, recuroMotion(220))
+    }
+    val sorted = when (displayedSort) {
         SortMode.SOON -> active.sortedWith(compareBy({ nextDate(it) }, { it.remindMin }))
         SortMode.LATE -> active.sortedWith(compareBy<Sub>({ nextDate(it) }, { it.remindMin }).reversed())
         SortMode.EXPENSIVE -> active.sortedByDescending { approxRub(it) }
@@ -653,21 +690,30 @@ fun ListScreen(
                 Spacer(Modifier.height(14.dp))
                 HorizontalDivider(thickness = 1.dp, color = palette.hairline.copy(alpha = 0.7f))
                 Spacer(Modifier.height(12.dp))
+                var detailsAppeared by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) { delay(260); detailsAppeared = true }
+                val detailsOpacity by animateFloatAsState(
+                    targetValue = if (detailsAppeared) 1f else 0f,
+                    animationSpec = recuroMotion(380), label = "summary_details_entrance"
+                )
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().graphicsLayer {
+                        alpha = detailsOpacity
+                        translationY = (1f - detailsOpacity) * 8.dp.toPx()
+                    },
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        "${active.size} ${subscriptionWord(active.size)}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = palette.inkPrimary
-                    )
-                    Text(
-                        "≈ ${money(perMonth * 12, primary)} / год",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = palette.inkSecondary
-                    )
+                    AnimatedContent(
+                        targetState = "${active.size} ${subscriptionWord(active.size)}",
+                        transitionSpec = { fadeIn(recuroMotion()) togetherWith fadeOut(recuroMotion()) },
+                        label = "subscription_count"
+                    ) { count -> Text(count, style = MaterialTheme.typography.labelMedium, color = palette.inkPrimary) }
+                    AnimatedContent(
+                        targetState = "≈ ${money(perMonth * 12, primary)} / год",
+                        transitionSpec = { fadeIn(recuroMotion()) togetherWith fadeOut(recuroMotion()) },
+                        label = "annual_total"
+                    ) { total -> Text(total, style = MaterialTheme.typography.labelMedium, color = palette.inkSecondary) }
                 }
             }
         }
@@ -740,7 +786,11 @@ fun ListScreen(
                         )
                     }
                 }
-                items(sorted, key = { "a${it.id}" }) { s -> SubCard(s, palette, false) { onClick(s) } }
+                items(sorted, key = { "a${it.id}" }) { s ->
+                    Box(Modifier.graphicsLayer { alpha = sortOpacity.value }) {
+                        SubCard(s, palette, false) { onClick(s) }
+                    }
+                }
                 if (inactive.isNotEmpty()) {
                     item(key = "inactive_header") {
                         RecuroClickableCard(palette = palette, onClick = { showInactive = !showInactive },
@@ -1047,7 +1097,8 @@ fun FormScreen(init: Sub?, palette: RecuroPalette = RecuroTokens.Dark, onSave: (
             )
         }
 
-        RecuroToggleCard(title = "Также напоминать за сутки до даты", checked = remindDayBefore,
+        RecuroToggleCard(title = "Напоминать заранее",
+            subtitle = "Доставлять и в дату, и за сутки до даты", checked = remindDayBefore,
             onCheckedChange = { remindDayBefore = it }, palette = palette,
             modifier = Modifier.testTag("payment_early_reminder"))
 

@@ -48,7 +48,7 @@ class CurrencyMenuTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             // The rounded clickable subscription card must still open its edit page.
             compose.onNodeWithText("Currency menu test").performClick()
-            compose.onNodeWithText("Редактирование").assertExists()
+            compose.onNodeWithTag("screen_title").assertTextEquals("Правка")
 
             val euro = compose.onNodeWithText("€  EUR · Евро")
             compose.onNodeWithText("₽ RUB").performScrollTo().performClick()
@@ -79,7 +79,7 @@ class CurrencyMenuTest {
                 compose.mainClock.autoAdvance = true
             }
             // Back closes the focusable menu, not the subscription screen or the selected currency.
-            compose.onNodeWithText("Редактирование").assertExists()
+            compose.onNodeWithTag("screen_title").assertTextEquals("Правка")
             compose.onNodeWithText("€ EUR").assertExists()
             compose.onNodeWithText("Сохранить").performScrollTo().performClick()
             compose.waitUntil(5_000) {

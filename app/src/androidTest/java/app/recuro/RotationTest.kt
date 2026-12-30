@@ -53,7 +53,7 @@ class RotationTest {
                 compose.onNodeWithText("Новая подписка").assertExists()
                 compose.onNode(hasSetTextAction() and hasText("Название")).performTextInput("Unsaved draft")
                 compose.onNode(hasSetTextAction() and hasText("Стоимость")).performTextInput("123")
-                val earlyLabel = "Также напоминать за сутки до даты"
+                val earlyLabel = "Напоминать заранее"
                 compose.onNodeWithText("Дата и время").assertDoesNotExist()
                 compose.onNodeWithText("Период оплаты").assertDoesNotExist()
                 compose.onNodeWithText("Логотип сервиса").assertExists()
@@ -74,15 +74,15 @@ class RotationTest {
                 compose.waitUntil(5_000) { Store.load(ctx).any { it.name == "Unsaved draft" && it.remindDayBefore } }
                 compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Rotation subscription"))
                 compose.onNodeWithText("Rotation subscription").performClick()
-                compose.onNodeWithText("Редактирование").assertExists()
+                compose.onNodeWithTag("screen_title").assertTextEquals("Правка")
                 compose.onNode(hasSetTextAction() and hasText("Название")).performTextReplacement("Edited draft")
                 compose.onNodeWithText(earlyLabel).performScrollTo().assertIsOff().performClick().assertIsOn()
                 landscape()
-                compose.onNodeWithText("Редактирование").assertExists()
+                compose.onNodeWithTag("screen_title").assertTextEquals("Правка")
                 compose.onNodeWithText(earlyLabel).assertIsOn()
                 compose.onNode(hasSetTextAction() and hasText("Название")).assertTextContains("Edited draft")
                 portrait()
-                compose.onNodeWithText("Редактирование").assertExists()
+                compose.onNodeWithTag("screen_title").assertTextEquals("Правка")
                 compose.onNodeWithText("Сохранить").performScrollTo().performClick()
                 compose.waitUntil(5_000) { Store.load(ctx).any { it.id == 101 && it.name == "Edited draft" && it.remindDayBefore } }
             }
